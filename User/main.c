@@ -23,8 +23,9 @@ extern uint16_t pError;
 extern uint8_t pFolder;
 extern uint8_t pFolders;
 extern uint16_t pTrack;
+extern uint16_t pTracks;
 extern uint16_t pVolume;
-extern uint16_t pTotalTrack;
+extern uint16_t pPlayedTrack;
 
 extern const uint8_t font8x8[][8];
 
@@ -135,17 +136,21 @@ void displayShow() {
   text(buff, line);
   display_sendData(0, line, sizeof(line));
 
-  sprintf(buff, "Track: %3d / %3d", pTrack, pTotalTrack);
+  sprintf(buff, "Track: %3d / %3d", pTrack, pTracks);
   text(buff, line);
   display_sendData(1, line, sizeof(line));
 
-  sprintf(buff, "S: %2d, E: %6d", pSource, pError);
+  sprintf(buff, "Volume: %2d      ", pVolume);
   text(buff, line);
   display_sendData(2, line, sizeof(line));
 
-  sprintf(buff, "R: %1d, D: %1d, O: %1d", pReady, pDone, pOk);
+  sprintf(buff, "P: %4d E: %5d", pPlayedTrack, pError);
   text(buff, line);
   display_sendData(3, line, sizeof(line));
+
+  //sprintf(buff, "R: %1d, D: %1d, O: %1d", pReady, pDone, pOk);
+  //text(buff, line);
+  //display_sendData(3, line, sizeof(line));
 }
 
 /**
@@ -167,9 +172,16 @@ int main(void) {
   initI2C1();
   
   display_init();
-  player_reset();
+  displayShow();
+
+  //player_reset();
   //Delay_Ms(PLAYER_BOOT_DELAY);
-  while (pReady == 0) {
+  for (uint8_t i = 0; i < 35; i++) {
+    if (pReady > 0) {
+      printf("Init %d00 ms\r\n", i);
+      break;
+    }
+
     Delay_Ms(100);
   }
   

@@ -17,11 +17,12 @@ uint8_t pOk = 0;
 uint8_t pSource = 0;
 uint16_t pError = 0;
 
-uint8_t pFolder = 2;
-uint8_t pFolders = 0;
-uint16_t pTrack = 1;
-uint16_t pVolume = 15;
-uint16_t pTotalTrack = 0;
+uint8_t pFolder;
+uint8_t pFolders;
+uint16_t pTrack;
+uint16_t pTracks;
+uint16_t pVolume;
+uint16_t pPlayedTrack;
 
 /**
  * @brief Write buffer to USART1
@@ -379,7 +380,7 @@ void player_stop() {
 void player_repeatFolder(uint8_t folder) {
   player_send(PLAYER_REPEAT_FOLDER, 0, folder);
   pFolder = folder;
-  pCallback = PLAYER_CALLBACK_TRACK;
+  pCallback = PLAYER_CALLBACK_PLAYED_TRACK;
 }
 
 /**
@@ -425,8 +426,8 @@ void player_return() {
       printf("Done\r\n");
       pDone = 1;
       switch (pCallback) {
-        case PLAYER_CALLBACK_TRACK:
-          pTotalTrack = value;
+        case PLAYER_CALLBACK_PLAYED_TRACK:
+          pPlayedTrack = value;
           break;
         case PLAYER_CALLBACK_UNDEFINED:
           break;
