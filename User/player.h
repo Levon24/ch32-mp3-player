@@ -56,14 +56,14 @@ extern "C" {
 #define PLAYER_GET_EQ               0x44 // Get current EQ, 0=Off, 1=Pop, 2=Rock, 3=Jazz, 4=Classic, 5=Bass (may not be supported by some modules)
 #define PLAYER_GET_PLAY_MODE        0x45 // Get current loop mode, 0=loop all, 1=loop folder, 2=loop track, 3=random, 4=disable (may not be supported by some modules)
 #define PLAYER_GET_VERSION          0x46 // Get software version
-#define PLAYER_GET_QNT_USB_FILES    0x47 // Get total number of tracks on USB-Disk
-#define PLAYER_GET_QNT_TF_FILES     0x48 // Get total number of tracks on TF-card
-#define PLAYER_GET_QNT_FLASH_FILES  0x49 // Get total number of tracks on NOR-Flash (may not be supported by some modules)
+#define PLAYER_GET_USB_FILES        0x47 // Get total number of tracks on USB-Disk
+#define PLAYER_GET_TF_FILES         0x48 // Get total number of tracks on TF-card
+#define PLAYER_GET_FLASH_FILES      0x49 // Get total number of tracks on NOR-Flash (may not be supported by some modules)
 #define PLAYER_GET_USB_TRACK        0x4B // Get currently playing track number on USB-Disk
 #define PLAYER_GET_TF_TRACK         0x4C // Get currently playing track number on TF-card
 #define PLAYER_GET_FLASH_TRACK      0x4D // Get currently playing track number on NOR-Flash (may not be supported by some modules)
-#define PLAYER_GET_QNT_FOLDER_FILES 0x4E // Get total number of tracks in folder
-#define PLAYER_GET_QNT_FOLDERS      0x4F // Get total number of folders in current source (may not be supported by some modules)
+#define PLAYER_GET_FOLDER_FILES     0x4E // Get total number of tracks in folder
+#define PLAYER_GET_FOLDERS          0x4F // Get total number of folders in current source (may not be supported by some modules)
 
 /* misc */
 #define PLAYER_BOOT_DELAY           3500 // Average player boot time 1500sec..3000msec, depends on SD-card size
@@ -111,6 +111,8 @@ void player_randomAll();
 void player_repeatCurrentTrack(uint8_t repeat);
 void player_enableDac(uint8_t enable);
 void player_return();
+void player_getTotalFolders();
+void player_getTotalFolderTracks(uint8_t folder);
 
 #ifdef __cplusplus
 }

@@ -15,6 +15,7 @@ uint8_t pReady = 0;
 uint8_t pDone = 0;
 uint8_t pOk = 0;
 uint8_t pSource = 0;
+uint8_t pReturn = 0;
 uint16_t pError = 0;
 
 uint8_t pFolder;
@@ -419,6 +420,32 @@ void player_enableDac(uint8_t enable) {
 }
 
 /**
+ * Get total number of root folders in current source
+ * NOTE:
+ *  - only work with USB-Disk & TF-card!!!
+ *  - this command interrupt current playback!!!
+ *  - feature may not be supported by some modules!!!
+ *  - return "0" on communication error
+ *
+ *  - my module doesn't support this command, 1-st time it returns 0x04 & 2-nd time 0x07 than stop play
+ */
+void player_getTotalFolders() {
+  pOk = 0;
+  player_send(PLAYER_GET_FOLDERS, 0, 0);
+}
+
+/**
+ * Get total number of tracks in folder
+ * NOTE:
+ *  - this command interrupt current playback!!!
+ *  - return "0" on communication error
+ */
+void player_getTotalFolderTracks(uint8_t folder) {
+  pReturn = 0;
+  player_send(PLAYER_GET_FOLDER_FILES, 0, folder);
+}
+
+/**
  * @brief Process return code
  */
 void player_return() {
@@ -428,7 +455,6 @@ void player_return() {
 
   switch (cmd) {
     case PLAYER_RETURN_CODE_DONE:
-      printf("Done\r\n");
       pDone = 1;
       switch (pCallback) {
         case PLAYER_CALLBACK_PLAYED_TRACK:
@@ -440,19 +466,26 @@ void player_return() {
       break;
   
     case PLAYER_RETURN_CODE_READY:
-      printf("Ready\r\n");
       pSource = value;
       pReady = 1;
       break;
 
     case PLAYER_RETURN_ERROR:
-      printf("Error: %04x\r\n", value);
       pError = value;
       break;
     
     case PLAYER_RETURN_CODE_OK_ACK:
-      printf("Ok\r\n");
       pOk = 1;
+      break;
+
+    case PLAYER_GET_FOLDERS:
+      pFolders = value;
+      pReturn = 1;
+      break;
+
+    case PLAYER_GET_FOLDER_FILES:
+      pTracks = value;
+      pReturn = 1;
       break;
   }
 }

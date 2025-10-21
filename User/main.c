@@ -11,6 +11,7 @@ extern uint8_t pReady;
 extern uint8_t pDone;
 extern uint8_t pOk;
 extern uint8_t pSource;
+extern uint8_t pReturn;
 extern uint16_t pError;
 
 extern uint8_t pFolder;
@@ -128,11 +129,11 @@ void displayShow() {
   char buff[17];
   uint8_t line[128];
 
-  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), pFolder, pFolders);
+  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), pFolder, (pFolders > 0 ? pFolders : FOLDER_MAX));
   text(buff, line);
   display_sendData(0, line, sizeof(line));
 
-  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), pTrack, pTracks);
+  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), pTrack, (pTracks > 0 ? pTracks : TRACK_MAX));
   text(buff, line);
   display_sendData(1, line, sizeof(line));
 
@@ -174,6 +175,22 @@ void waitReady(uint8_t timeout, uint8_t ms) {
 void waitOk(uint8_t timeout, uint8_t ms) {
   for (uint8_t t = 0; t < timeout; t++) {
     if (pOk > 0) {
+      return;
+    }
+    
+    Delay_Ms(ms);
+  }
+}
+
+/**
+ * @brief Wait for return
+ * 
+ * @param timeout 
+ * @param ms 
+ */
+void waitReturn(uint8_t timeout, uint8_t ms) {
+  for (uint8_t t = 0; t < timeout; t++) {
+    if (pReturn > 0) {
       return;
     }
     
@@ -230,13 +247,19 @@ int main(void) {
 
   //player_reset();
   //Delay_Ms(PLAYER_BOOT_DELAY);
-  waitReady(35, 100);
+  waitReady(70, 50);
 
   player_setVolume(10);
-  waitOk(4, 100);
+  waitOk(70, 20);
+
+  player_getTotalFolders();
+  waitOk(70, 20);
+
+  player_getTotalFolderTracks(pFolder);
+  waitReturn(70, 20);
 
   player_repeatFolder(2);
-  waitOk(4, 100);
+  waitOk(70, 20);
   
   //player_repeatAll(1);
   while (1) {
@@ -248,14 +271,24 @@ int main(void) {
           state = MENU_TRACK;
         }
         if (buttons[up].pressed > 0) {
-          if (pFolder < FOLDER_MAX) {
+          if (pFolder < (pFolders > 0 ? pFolders : FOLDER_MAX)) {
             pFolder++;
           }
+          //waitOk(70, 20);
+          player_getTotalFolderTracks(pFolder);
+          waitReturn(70, 20);
+          player_repeatFolder(pFolder);
+          //waitOk(70, 20);
         }
         if (buttons[down].pressed > 0) {
           if (pFolder > FOLDER_MIN) {
             pFolder--;
           }
+          //waitOk(70, 20);
+          player_getTotalFolderTracks(pFolder);
+          waitReturn(70, 20);
+          player_repeatFolder(pFolder);
+          //waitOk(70, 20);
         }
         break;
     
