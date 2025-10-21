@@ -182,6 +182,8 @@ void player_volumeDown() {
  * NOTE: Volume level: 0-30
  */
 void player_setVolume(uint8_t volume) {
+  pOk = 0;
+
   player_send(PLAYER_SET_VOLUME, 0, volume);
   pVolume = volume;
 }
@@ -378,7 +380,10 @@ void player_stop() {
  *  - folder must start with 2 decimal digits with leading zeros
  */
 void player_repeatFolder(uint8_t folder) {
+  pOk = 0;
+
   player_send(PLAYER_REPEAT_FOLDER, 0, folder);
+  
   pFolder = folder;
   pCallback = PLAYER_CALLBACK_PLAYED_TRACK;
 }

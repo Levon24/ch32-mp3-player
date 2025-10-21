@@ -2,14 +2,7 @@
 #include "player.h"
 #include "display.h"
 #include "fonts.h"
-
-/* Global define */
-#define FOLDER_MIN  1
-#define FOLDER_MAX  99
-#define TRACK_MIN   1
-#define TRACK_MAX   999
-#define VOLUME_MIN  0
-#define VOLUME_MAX  30
+#include "main.h"
 
 /* Global Variable */
 extern uint8_t rxBuffer[PLAYER_UART_FRAME_SIZE];
@@ -29,6 +22,9 @@ extern uint16_t pPlayedTrack;
 
 extern const uint8_t font8x8[][8];
 
+enum menu_state state = MENU_FOLDER;
+const uint16_t masks[BUTTONS] = {BUTTON_NEXT, BUTTON_PLAY, BUTTON_UP, BUTTON_DOWN};
+_button_t buttons[BUTTONS];
 
 /**
  * @brief Setup USART1
@@ -132,15 +128,15 @@ void displayShow() {
   char buff[17];
   uint8_t line[128];
 
-  sprintf(buff, "Folder: %2d / %3d", pFolder, pFolders);
+  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), pFolder, pFolders);
   text(buff, line);
   display_sendData(0, line, sizeof(line));
 
-  sprintf(buff, "Track: %3d / %3d", pTrack, pTracks);
+  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), pTrack, pTracks);
   text(buff, line);
   display_sendData(1, line, sizeof(line));
 
-  sprintf(buff, "Volume: %2d      ", pVolume);
+  sprintf(buff, "%cVolume: %2d Ok:%1d", (state == MENU_VOLUME ? '>' : ' '), pVolume, pOk);
   text(buff, line);
   display_sendData(2, line, sizeof(line));
 
@@ -151,6 +147,64 @@ void displayShow() {
   //sprintf(buff, "R: %1d, D: %1d, O: %1d", pReady, pDone, pOk);
   //text(buff, line);
   //display_sendData(3, line, sizeof(line));
+}
+
+/**
+ * @brief Wait for ready
+ * 
+ * @param timeout 
+ * @param ms 
+ */
+void waitReady(uint8_t timeout, uint8_t ms) {
+  for (uint8_t t = 0; t < timeout; t++) {
+    if (pReady > 0) {
+      return;
+    }
+    
+    Delay_Ms(ms);
+  }
+}
+
+/**
+ * @brief Wait for ok
+ * 
+ * @param timeout 
+ * @param ms 
+ */
+void waitOk(uint8_t timeout, uint8_t ms) {
+  for (uint8_t t = 0; t < timeout; t++) {
+    if (pOk > 0) {
+      return;
+    }
+    
+    Delay_Ms(ms);
+  }
+}
+
+/**
+ * @brief Scan buttons
+ */
+void buttons_scan() {
+  uint16_t pins = GPIO_ReadInputData(GPIOC);
+
+  for (uint8_t p = 0; p < BUTTONS; p++) {
+    buttons[p].pressed = 0;
+
+    uint16_t mask = masks[p];
+    if ((pins & mask) == 0) {
+      buttons[p].cycles++;
+
+      if (buttons[p].cycles > BUTTON_RETRY) {
+        buttons[p].pressed = 1;
+        buttons[p].cycles = 0;
+      }
+    } else {
+      if (buttons[p].cycles > BUTTON_DELAY) {
+        buttons[p].pressed = 1;
+        buttons[p].cycles = 0;
+      }
+    }
+  }
 }
 
 /**
@@ -176,26 +230,73 @@ int main(void) {
 
   //player_reset();
   //Delay_Ms(PLAYER_BOOT_DELAY);
-  for (uint8_t i = 0; i < 35; i++) {
-    if (pReady > 0) {
-      printf("Init %d00 ms\r\n", i);
-      break;
-    }
+  waitReady(35, 100);
 
-    Delay_Ms(100);
-  }
-  
-  player_setVolume(15);
-  Delay_Ms(PLAYER_CMD_DELAY);
+  player_setVolume(10);
+  waitOk(4, 100);
 
   player_repeatFolder(2);
-  Delay_Ms(PLAYER_CMD_DELAY);
+  waitOk(4, 100);
   
   //player_repeatAll(1);
-
   while (1) {
-    displayShow();
+    buttons_scan();
 
-    Delay_Ms(200);
+    switch (state) {
+      case MENU_FOLDER:
+        if (buttons[next].pressed > 0) {
+          state = MENU_TRACK;
+        }
+        if (buttons[up].pressed > 0) {
+          if (pFolder < FOLDER_MAX) {
+            pFolder++;
+          }
+        }
+        if (buttons[down].pressed > 0) {
+          if (pFolder > FOLDER_MIN) {
+            pFolder--;
+          }
+        }
+        break;
+    
+      case MENU_TRACK:
+        if (buttons[next].pressed > 0) {
+          state = MENU_VOLUME;
+        }
+        if (buttons[up].pressed > 0) {
+          if (pTrack < TRACK_MAX) {
+            pTrack++;
+          }
+        }
+        if (buttons[down].pressed > 0) {
+          if (pTrack > TRACK_MIN) {
+            pTrack--;
+          }
+        }
+        break;
+
+      case MENU_VOLUME:
+        if (buttons[next].pressed > 0) {
+          state = MENU_FOLDER;
+        }
+        if (buttons[up].pressed > 0) {
+          if (pVolume < VOLUME_MAX) {
+            pVolume++;
+          }
+          waitOk(70, 20);
+          player_setVolume(pVolume);
+        }
+        if (buttons[down].pressed > 0) {
+          if (pVolume > VOLUME_MIN) {
+            pVolume--;
+          }
+          waitOk(70, 20);
+          player_setVolume(pVolume);
+        }        
+        break;
+    }
+
+    displayShow();
+    Delay_Ms(50);
   }
 }
