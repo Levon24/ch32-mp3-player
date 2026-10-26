@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "debug.h"
 #include "player.h"
 #include "display.h"
@@ -78,13 +79,13 @@ void initI2C1() {
   GPIO_InitTypeDef initI2C = {0};
   initI2C.GPIO_Pin = GPIO_Pin_1 | GPIO_Pin_2;
   initI2C.GPIO_Mode = GPIO_Mode_AF_OD;
-  initI2C.GPIO_Speed = GPIO_Speed_30MHz;
+  initI2C.GPIO_Speed = GPIO_Speed_2MHz;
   GPIO_Init(GPIOC, &initI2C);
 
   GPIO_InitTypeDef initButtons = {0};
   initButtons.GPIO_Pin = GPIO_Pin_3 | GPIO_Pin_4 | GPIO_Pin_5 | GPIO_Pin_6;
   initButtons.GPIO_Mode = GPIO_Mode_IPU;
-  initButtons.GPIO_Speed = GPIO_Speed_30MHz;
+  initButtons.GPIO_Speed = GPIO_Speed_2MHz;
   GPIO_Init(GPIOC, &initButtons);
 
   // I2C
@@ -225,6 +226,30 @@ void buttons_scan() {
 }
 
 /**
+ * @brief Play some track
+ * 
+ */
+void playRandomTrack() {
+  if (pTracks > 0) {
+    pTrack = rand() % pTracks;
+  }
+
+  player_playFolder(pFolder, pTrack);
+  //waitOk(70, 20);
+}
+
+/**
+ * @brief Play some folder
+ * 
+ */
+void playFolder() {
+  player_getTotalFolderTracks(pFolder);
+  waitReturn(70, 20);
+
+  playRandomTrack();
+}
+
+/**
  * @brief Main function
  */
 int main(void) {
@@ -255,11 +280,9 @@ int main(void) {
   player_getTotalFolders();
   waitOk(70, 20);
 
-  player_getTotalFolderTracks(pFolder);
-  waitReturn(70, 20);
-
-  player_repeatFolder(2);
-  waitOk(70, 20);
+  // Default
+  pFolder = 2;
+  playFolder();
   
   //player_repeatAll(1);
   while (1) {
@@ -274,21 +297,13 @@ int main(void) {
           if (pFolder < (pFolders > 0 ? pFolders : FOLDER_MAX)) {
             pFolder++;
           }
-          //waitOk(70, 20);
-          player_getTotalFolderTracks(pFolder);
-          waitReturn(70, 20);
-          player_repeatFolder(pFolder);
-          //waitOk(70, 20);
+          playFolder();
         }
         if (buttons[down].pressed > 0) {
           if (pFolder > FOLDER_MIN) {
             pFolder--;
           }
-          //waitOk(70, 20);
-          player_getTotalFolderTracks(pFolder);
-          waitReturn(70, 20);
-          player_repeatFolder(pFolder);
-          //waitOk(70, 20);
+          playFolder();
         }
         break;
     
@@ -300,11 +315,13 @@ int main(void) {
           if (pTrack < TRACK_MAX) {
             pTrack++;
           }
+          player_playFolder(pFolder, pTrack);
         }
         if (buttons[down].pressed > 0) {
           if (pTrack > TRACK_MIN) {
             pTrack--;
           }
+          player_playFolder(pFolder, pTrack);
         }
         break;
 
