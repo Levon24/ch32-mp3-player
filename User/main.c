@@ -346,6 +346,10 @@ int main(void) {
         break;
     }
 
+    if (pDone == 1) {
+      playRandomTrack();
+    }
+
     displayShow();
     Delay_Ms(50);
   }

@@ -283,6 +283,7 @@ void player_pause() {
  */
 void player_playFolder(uint8_t folder, uint8_t track) {
   player_send(PLAYER_PLAY_FOLDER, folder, track);
+  pDone = 0;
 }
 
 /**
