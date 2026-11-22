@@ -8,7 +8,7 @@
 			"toolchain": "RISC-V",
 			"series": "CH32V003",
 			"rtos": "NoneOS",
-			"mcu": "CH32V003F4P6",
+			"mcu": "CH32V003F4P",
 			"description": "Website: https://www.wch.cn/products/CH32V003.html?\\nThe CH32V003 series is an industral-grade general-purpose microcontroller designed based on the highland barley RISCV-V2A core, and supports 48MHz system frequency in terms of product functions. This series has the characteristics of wide voltage, single-wire debugging, low power consumption, ultra-small package and so on. Provide common peripheral functions, built-in 1 set of DMA controller, 1 set of 10-bit analog-to-digital conversion ADC, 1 set of op amp comparator, multiple sets of timers, standard communication interfaces such as USART, I2C, SPI, etc. The rated working voltage of the product is 3.3V or 5V, and the working temperature range is -40'C~85'C industrial grade.",
 			"tempratureScope": "",
 			"artifactType": "executable",
@@ -106,7 +106,7 @@
 					"other_warning_flags": ""
 				},
 				"debugging": {
-					"debug_level": "default",
+					"debug_level": "minimal",
 					"debug_format": "default",
 					"generate_prof_information": false,
 					"generate_gprof_information": false,
@@ -346,7 +346,7 @@
 		"program": true,
 		"verify": true,
 		"reset": true,
-		"sdiPrintf": true,
+		"sdiPrintf": false,
 		"disablepowerout": false,
 		"clearcodeflash": false,
 		"disablecodeprotect": false,

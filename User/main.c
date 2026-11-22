@@ -1,4 +1,4 @@
-#include <stdlib.h>
+//#include <stdlib.h>
 #include "debug.h"
 #include "player.h"
 #include "display.h"
@@ -27,6 +27,55 @@ extern const uint8_t font8x8[][8];
 enum menu_state state = MENU_FOLDER;
 const uint16_t masks[BUTTONS] = {BUTTON_NEXT, BUTTON_PLAY, BUTTON_UP, BUTTON_DOWN};
 _button_t buttons[BUTTONS];
+
+/**
+ * @brief Custom rand function
+ * 
+ * @return uint16_t 
+ */
+uint16_t adcRand() {
+  uint16_t value = 0;
+
+  ADC_RegularChannelConfig(ADC1, 8, 1, ADC_SampleTime_3Cycles);
+
+  for (int i = 0; i < 16; i++) {
+    ADC_SoftwareStartConvCmd(ADC1, ENABLE);
+    while (!ADC_GetFlagStatus(ADC1, ADC_FLAG_EOC));
+    uint16_t v = ADC_GetConversionValue(ADC1);
+
+    value = (value << 1) | (v & 0x01);
+  }
+
+  return value;
+}
+
+/**
+ * @brief Init ADC
+ */
+void initADC() {
+  RCC_ADCCLKConfig(RCC_PCLK2_Div4);
+
+  RCC_APB2PeriphClockCmd(RCC_APB2Periph_ADC1, ENABLE);
+  ADC_DeInit(ADC1);
+
+  ADC_InitTypeDef initTypeDef = {0};
+  initTypeDef.ADC_Mode = ADC_Mode_Independent;
+  initTypeDef.ADC_ScanConvMode = DISABLE;
+  initTypeDef.ADC_ContinuousConvMode = DISABLE;
+  initTypeDef.ADC_ExternalTrigConv = ADC_ExternalTrigConv_None;
+  initTypeDef.ADC_DataAlign = ADC_DataAlign_Right;
+  initTypeDef.ADC_NbrOfChannel = 1;
+  ADC_Init(ADC1, &initTypeDef);
+
+  ADC_Calibration_Vol(ADC1, ADC_CALVOL_50PERCENT);
+  ADC_Cmd(ADC1, ENABLE);
+
+  ADC_ResetCalibration(ADC1);
+  while (ADC_GetResetCalibrationStatus(ADC1));
+
+  ADC_StartCalibration(ADC1);
+  while (ADC_GetCalibrationStatus(ADC1));
+}
 
 /**
  * @brief Setup USART1
@@ -231,7 +280,9 @@ void buttons_scan() {
  */
 void playRandomTrack() {
   if (pTracks > 0) {
-    pTrack = rand() % pTracks;
+    do {
+      pTrack = adcRand() % pTracks;
+    } while (pTrack == 0);
   }
 
   player_playFolder(pFolder, pTrack);
@@ -257,15 +308,16 @@ int main(void) {
   SystemCoreClockUpdate();
   Delay_Init();
 #if (SDI_PRINT == SDI_PR_OPEN)
-  SDI_Printf_Enable();
+  //SDI_Printf_Enable();
 #else
   USART_Printf_Init(115200);
 #endif
-  printf("SystemClk: %d\r\n", SystemCoreClock);
-  printf("ChipID: %08x\r\n", DBGMCU_GetCHIPID());
+  //printf("SystemClk: %d\r\n", SystemCoreClock);
+  //printf("ChipID: %08x\r\n", DBGMCU_GetCHIPID());
 
   initUSART1();
   initI2C1();
+  initADC();
   
   display_init();
   displayShow();
@@ -274,7 +326,7 @@ int main(void) {
   //Delay_Ms(PLAYER_BOOT_DELAY);
   waitReady(70, 50);
 
-  player_setVolume(10);
+  player_setVolume(20);
   waitOk(70, 20);
 
   player_getTotalFolders();

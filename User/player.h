@@ -66,7 +66,7 @@ extern "C" {
 #define PLAYER_GET_FOLDERS          0x4F // Get total number of folders in current source (may not be supported by some modules)
 
 /* misc */
-#define PLAYER_BOOT_DELAY           3500 // Average player boot time 1500sec..3000msec, depends on SD-card size
+#define PLAYER_BOOT_DELAY           3000 // Average player boot time 1500sec..3000msec, depends on SD-card size
 #define PLAYER_CMD_DELAY            350  // Average read command timeout 200msec..300msec for YX5200/AAxxxx chip & 350msec..500msec for GD3200B/MH2024K chip
 
 /* List of supported modules */

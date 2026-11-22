@@ -452,7 +452,7 @@ void player_getTotalFolderTracks(uint8_t folder) {
 void player_return() {
   uint8_t cmd = rxBuffer[3];
   uint16_t value = ((uint16_t) rxBuffer[5] << 8) | rxBuffer[6];
-  printf("Response cmd: %02x, val: %04x\r\n", cmd, value);
+  //printf("Response cmd: %02x, val: %04x\r\n", cmd, value);
 
   switch (cmd) {
     case PLAYER_RETURN_CODE_DONE:
