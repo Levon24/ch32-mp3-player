@@ -59,13 +59,11 @@ void player_send(uint8_t cmd, uint8_t dh, uint8_t dl) {
   switch (pModule) {
     case PLAYER_MINI:
     case PLAYER_HW_247A:
-      checksum = 0x0000; // 0x0000, DON'T TOUCH!!!
-      checksum = checksum - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
+      checksum = 0x0000 - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
       break;
 
     case PLAYER_FN_X10P:
-      checksum = 0xFFFF; // 0xFFFF, DON'T TOUCH!!!
-      checksum = checksum - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6] + 1;
+      checksum = 0xFFFF - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6] + 1;
       break;
 
     case PLAYER_NO_CHECKSUM:
@@ -225,6 +223,7 @@ void player_repeatTrack(uint16_t track) {
  *	- wait 200ms to select source
  */
 void player_setSource(uint8_t source) {
+  pOk = 0;
   player_send(PLAYER_SET_SOURCE, 0, source);
 }
 
@@ -431,7 +430,7 @@ void player_enableDac(uint8_t enable) {
  *  - my module doesn't support this command, 1-st time it returns 0x04 & 2-nd time 0x07 than stop play
  */
 void player_getTotalFolders() {
-  pOk = 0;
+  pReturn = 0;
   player_send(PLAYER_GET_FOLDERS, 0, 0);
 }
 

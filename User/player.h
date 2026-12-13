@@ -65,6 +65,14 @@ extern "C" {
 #define PLAYER_GET_FOLDER_FILES     0x4E // Get total number of tracks in folder
 #define PLAYER_GET_FOLDERS          0x4F // Get total number of folders in current source (may not be supported by some modules)
 
+/* source */
+#define PLAYER_DEVICE_USB_DISK      0x01
+#define PLAYER_DEVICE_TF_CARD       0x02
+#define PLAYER_DEVICE_AUX           0x03
+#define PLAYER_DEVICE_NOR_FLASH     0x04
+#define PLAYER_DEVICE_FLASH         0x05
+#define PLAYER_DEVICE_SLEEP         0x06
+
 /* misc */
 #define PLAYER_BOOT_DELAY           3000 // Average player boot time 1500sec..3000msec, depends on SD-card size
 #define PLAYER_CMD_DELAY            350  // Average read command timeout 200msec..300msec for YX5200/AAxxxx chip & 350msec..500msec for GD3200B/MH2024K chip

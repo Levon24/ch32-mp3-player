@@ -1,4 +1,4 @@
-//#include <stdlib.h>
+#include <stdlib.h>
 #include "debug.h"
 #include "player.h"
 #include "display.h"
@@ -280,13 +280,12 @@ void buttons_scan() {
  */
 void playRandomTrack() {
   if (pTracks > 0) {
-    do {
-      pTrack = adcRand() % pTracks;
-    } while (pTrack == 0);
-  }
+    //pTrack = (adcRand() % pTracks) + 1;
+    pTrack = (rand() % pTracks) + 1;
 
-  player_playFolder(pFolder, pTrack);
-  //waitOk(70, 20);
+    player_playFolder(pFolder, pTrack);
+    //waitOk(70, 20);
+  }
 }
 
 /**
@@ -322,14 +321,29 @@ int main(void) {
   display_init();
   displayShow();
 
+  srand(adcRand());
+
   //player_reset();
   //Delay_Ms(PLAYER_BOOT_DELAY);
-  waitReady(70, 50);
+  waitReady(200, 50);
 
-  player_setVolume(20);
-  waitOk(70, 20);
+  player_setSource(PLAYER_DEVICE_TF_CARD);
+  waitOk(200, 50);
 
-  player_getTotalFolders();
+  //player_getTotalFolders();
+  //waitReturn(200, 50);
+  for (uint8_t f = 1; f < FOLDER_MAX; f++) {
+    player_getTotalFolderTracks(f);
+    waitReturn(100, 20);
+
+    if (pReturn > 0) {
+      pFolders = f;
+    } else {
+      break;
+    }
+  }
+
+  player_setVolume(5);
   waitOk(70, 20);
 
   // Default
