@@ -1,26 +1,22 @@
 #include <stdlib.h>
 #include "debug.h"
-#include "player.h"
+#include "mh2024k.h"
 #include "display.h"
 #include "fonts.h"
 #include "main.h"
 
 /* Global Variable */
-extern uint8_t rxBuffer[PLAYER_UART_FRAME_SIZE];
-extern uint8_t rxPos;
-extern uint8_t pReady;
-extern uint8_t pDone;
-extern uint8_t pOk;
-extern uint8_t pSource;
-extern uint8_t pReturn;
-extern uint16_t pError;
+uint8_t volume = 0;
+uint8_t folder = 0;
+uint8_t folders = 0;
+uint16_t track = 0;
+uint16_t tracks = 0;
 
-extern uint8_t pFolder;
-extern uint8_t pFolders;
-extern uint16_t pTrack;
-extern uint16_t pTracks;
-extern uint16_t pVolume;
-extern uint16_t pPlayedTrack;
+extern uint8_t playerOk;
+extern uint8_t playerReady;
+extern uint8_t playerSource;
+extern uint8_t playerError;
+extern onReturn playerOnDone;
 
 extern const uint8_t font8x8[][8];
 
@@ -83,14 +79,14 @@ void initADC() {
 void initUSART1() {
   RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOD | RCC_APB2Periph_USART1, ENABLE);
 
-  // USART1 TX --> D.5
+  // USART1 TX --> D5
   GPIO_InitTypeDef initUsartTx = {0};
   initUsartTx.GPIO_Pin = GPIO_Pin_5;
   initUsartTx.GPIO_Speed = GPIO_Speed_30MHz;
   initUsartTx.GPIO_Mode = GPIO_Mode_AF_PP;
   GPIO_Init(GPIOD, &initUsartTx);
 
-  // USART1 RX --> D.6 */
+  // USART1 RX --> D6 */
   GPIO_InitTypeDef initUsartRx = {0};
   initUsartRx.GPIO_Pin = GPIO_Pin_6;
   initUsartRx.GPIO_Mode = GPIO_Mode_IN_FLOATING;
@@ -159,16 +155,8 @@ void initI2C1() {
 void USART1_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void USART1_IRQHandler(void) {
   if (USART_GetITStatus(USART1, USART_IT_RXNE) != RESET) {
-    rxBuffer[rxPos] = USART_ReceiveData(USART1);
-    if (rxPos == 0 && rxBuffer[rxPos] != PLAYER_UART_START_BYTE) {
-      return;
-    }
-    rxPos++;
-
-    if (rxPos == PLAYER_UART_FRAME_SIZE) {
-      player_return();
-      rxPos = 0;
-    }
+    uint16_t data = USART_ReceiveData(USART1);
+    player_rxData(data);
   }
 }
 
@@ -179,19 +167,19 @@ void displayShow() {
   char buff[17];
   uint8_t line[128];
 
-  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), pFolder, (pFolders > 0 ? pFolders : FOLDER_MAX));
+  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), folder, folders);
   text(buff, line);
   display_sendData(0, line, sizeof(line));
 
-  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), pTrack, (pTracks > 0 ? pTracks : TRACK_MAX));
+  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), track, tracks);
   text(buff, line);
   display_sendData(1, line, sizeof(line));
 
-  sprintf(buff, "%cVolume: %2d Ok:%1d", (state == MENU_VOLUME ? '>' : ' '), pVolume, pOk);
+  sprintf(buff, "%cVolume: %2d Ok:%1d", (state == MENU_VOLUME ? '>' : ' '), volume, playerOk);
   text(buff, line);
   display_sendData(2, line, sizeof(line));
 
-  sprintf(buff, "P: %4d E: %5d", pPlayedTrack, pError);
+  sprintf(buff, "S: %2d E: %2d", playerSource, playerError);
   text(buff, line);
   display_sendData(3, line, sizeof(line));
 
@@ -201,57 +189,9 @@ void displayShow() {
 }
 
 /**
- * @brief Wait for ready
- * 
- * @param timeout 
- * @param ms 
- */
-void waitReady(uint8_t timeout, uint8_t ms) {
-  for (uint8_t t = 0; t < timeout; t++) {
-    if (pReady > 0) {
-      return;
-    }
-    
-    Delay_Ms(ms);
-  }
-}
-
-/**
- * @brief Wait for ok
- * 
- * @param timeout 
- * @param ms 
- */
-void waitOk(uint8_t timeout, uint8_t ms) {
-  for (uint8_t t = 0; t < timeout; t++) {
-    if (pOk > 0) {
-      return;
-    }
-    
-    Delay_Ms(ms);
-  }
-}
-
-/**
- * @brief Wait for return
- * 
- * @param timeout 
- * @param ms 
- */
-void waitReturn(uint8_t timeout, uint8_t ms) {
-  for (uint8_t t = 0; t < timeout; t++) {
-    if (pReturn > 0) {
-      return;
-    }
-    
-    Delay_Ms(ms);
-  }
-}
-
-/**
  * @brief Scan buttons
  */
-void buttons_scan() {
+void buttonsScan() {
   uint16_t pins = GPIO_ReadInputData(GPIOC);
 
   for (uint8_t p = 0; p < BUTTONS; p++) {
@@ -279,13 +219,22 @@ void buttons_scan() {
  * 
  */
 void playRandomTrack() {
-  if (pTracks > 0) {
+  if (tracks > 0) {
     //pTrack = (adcRand() % pTracks) + 1;
-    pTrack = (rand() % pTracks) + 1;
+    track = (rand() % tracks) + 1;
 
-    player_playFolder(pFolder, pTrack);
+    player_playFolder(folder, track);
     //waitOk(70, 20);
   }
+}
+
+/**
+ * @brief Callback for OnDone
+ * 
+ * @return onReturn 
+ */
+void playerDone(uint16_t track) {
+  playRandomTrack();
 }
 
 /**
@@ -293,10 +242,10 @@ void playRandomTrack() {
  * 
  */
 void playFolder() {
-  player_getTotalFolderTracks(pFolder);
-  waitReturn(70, 20);
-
-  playRandomTrack();
+  tracks = player_getFolderTracks(folder);
+  if (tracks > 0) {
+    playRandomTrack();
+  }
 }
 
 /**
@@ -306,13 +255,19 @@ int main(void) {
   NVIC_PriorityGroupConfig(NVIC_PriorityGroup_1);
   SystemCoreClockUpdate();
   Delay_Init();
+
+#if (DEBUG_PRINT_ENABLE == 1)
 #if (SDI_PRINT == SDI_PR_OPEN)
-  //SDI_Printf_Enable();
+  SDI_Printf_Enable();
 #else
   USART_Printf_Init(115200);
 #endif
-  //printf("SystemClk: %d\r\n", SystemCoreClock);
-  //printf("ChipID: %08x\r\n", DBGMCU_GetCHIPID());
+#endif
+
+#if (DEBUG_PRINT_ENABLE == 1)
+  printf("SystemClk: %d\r\n", SystemCoreClock);
+  printf("ChipID: %08x\r\n", DBGMCU_GetCHIPID());
+#endif
 
   initUSART1();
   initI2C1();
@@ -323,15 +278,16 @@ int main(void) {
 
   srand(adcRand());
 
+  playerOnDone = &playerDone;
+  
   //player_reset();
   //Delay_Ms(PLAYER_BOOT_DELAY);
-  waitReady(200, 50);
+  player_waitReady();
 
-  player_setSource(PLAYER_DEVICE_TF_CARD);
-  waitOk(200, 50);
+  //player_setSource(PLAYER_DEVICE_TF_CARD);
 
-  //player_getTotalFolders();
-  //waitReturn(200, 50);
+  folders = player_getFolders();
+/*
   for (uint8_t f = 1; f < FOLDER_MAX; f++) {
     player_getTotalFolderTracks(f);
     waitReturn(100, 20);
@@ -342,17 +298,21 @@ int main(void) {
       break;
     }
   }
-
-  player_setVolume(5);
-  waitOk(70, 20);
+*/
+  
+  volume = 5;
+  player_setVolume(volume);
 
   // Default
-  pFolder = 2;
-  playFolder();
+  if (folder > 0) {
+    folder = 2;
+    playFolder();
+  }
   
   //player_repeatAll(1);
+
   while (1) {
-    buttons_scan();
+    buttonsScan();
 
     switch (state) {
       case MENU_FOLDER:
@@ -360,16 +320,16 @@ int main(void) {
           state = MENU_TRACK;
         }
         if (buttons[up].pressed > 0) {
-          if (pFolder < (pFolders > 0 ? pFolders : FOLDER_MAX)) {
-            pFolder++;
+          if (folder < folders) {
+            folder++;
+            playFolder();
           }
-          playFolder();
         }
         if (buttons[down].pressed > 0) {
-          if (pFolder > FOLDER_MIN) {
-            pFolder--;
+          if (folder > FOLDER_MIN) {
+            folder--;
+            playFolder();
           }
-          playFolder();
         }
         break;
     
@@ -378,16 +338,16 @@ int main(void) {
           state = MENU_VOLUME;
         }
         if (buttons[up].pressed > 0) {
-          if (pTrack < TRACK_MAX) {
-            pTrack++;
+          if (track < tracks) {
+            track++;
+            player_playFolder(folder, track);
           }
-          player_playFolder(pFolder, pTrack);
         }
         if (buttons[down].pressed > 0) {
-          if (pTrack > TRACK_MIN) {
-            pTrack--;
+          if (track > TRACK_MIN) {
+            track--;
+            player_playFolder(folder, track);
           }
-          player_playFolder(pFolder, pTrack);
         }
         break;
 
@@ -396,26 +356,24 @@ int main(void) {
           state = MENU_FOLDER;
         }
         if (buttons[up].pressed > 0) {
-          if (pVolume < VOLUME_MAX) {
-            pVolume++;
+          if (volume < VOLUME_MAX) {
+            volume++;
+            player_setVolume(volume);
           }
-          waitOk(70, 20);
-          player_setVolume(pVolume);
         }
         if (buttons[down].pressed > 0) {
-          if (pVolume > VOLUME_MIN) {
-            pVolume--;
+          if (volume > VOLUME_MIN) {
+            volume--;
+            player_setVolume(volume);
           }
-          waitOk(70, 20);
-          player_setVolume(pVolume);
         }        
         break;
     }
-
+/*
     if (pDone == 1) {
       playRandomTrack();
     }
-
+*/
     displayShow();
     Delay_Ms(50);
   }

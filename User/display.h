@@ -52,16 +52,6 @@ extern "C" {
 #define DISPLAY_CMD_NORMAL_DISPLAY		0xA6
 #define DISPLAY_CMD_INVERSE_DISPLAY	  0xA7
 
-enum _state {
-  show_chart, 
-  show_settings
-};
-
-enum _setup {
-  setup_min_moisture,
-  setup_contrast
-};
-
 void display_init();
 void display_send(uint8_t command, uint8_t *data, uint8_t size);
 void display_setCursor(uint8_t x, uint8_t y);

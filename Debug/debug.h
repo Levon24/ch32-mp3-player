@@ -39,6 +39,8 @@
 #define SDI_PRINT   SDI_PR_OPEN
 #endif
 
+#define DEBUG_PRINT_ENABLE  1
+
 void Delay_Init(void);
 void Delay_Us(uint32_t n);
 void Delay_Ms(uint32_t n);
