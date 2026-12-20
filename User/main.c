@@ -6,8 +6,8 @@
 #include "main.h"
 
 /* Global Variable */
-uint8_t volume = 0;
-uint8_t folder = 0;
+uint8_t volume = 6;
+uint8_t folder = 2;
 uint8_t folders = 0;
 uint16_t track = 0;
 uint16_t tracks = 0;
@@ -179,7 +179,7 @@ void displayShow() {
   text(buff, line);
   display_sendData(2, line, sizeof(line));
 
-  sprintf(buff, "S: %2d E: %2d", playerSource, playerError);
+  sprintf(buff, "R: %1d S: %2d E: %2d", playerReady, playerSource, playerError);
   text(buff, line);
   display_sendData(3, line, sizeof(line));
 
@@ -266,7 +266,7 @@ int main(void) {
 
 #if (DEBUG_PRINT_ENABLE == 1)
   printf("SystemClk: %d\r\n", SystemCoreClock);
-  printf("ChipID: %08x\r\n", DBGMCU_GetCHIPID());
+  printf("ChipID: 0x%08x\r\n", DBGMCU_GetCHIPID());
 #endif
 
   initUSART1();
@@ -286,28 +286,27 @@ int main(void) {
 
   //player_setSource(PLAYER_DEVICE_TF_CARD);
 
+  // Try to get total folders
   folders = player_getFolders();
-/*
-  for (uint8_t f = 1; f < FOLDER_MAX; f++) {
-    player_getTotalFolderTracks(f);
-    waitReturn(100, 20);
+  
+  // if can't get total folders let's calculate
+  if (folders == 0) {
+    for (uint8_t f = 1; f < FOLDER_MAX; f++) {
+      uint16_t t = player_getFolderTracks(f);
 
-    if (pReturn > 0) {
-      pFolders = f;
-    } else {
-      break;
+      if (t > 0) {
+        folders = f;
+      } else {
+        break;
+      }
     }
   }
-*/
   
-  volume = 5;
+  //volume = 5;
   player_setVolume(volume);
 
   // Default
-  if (folder > 0) {
-    folder = 2;
-    playFolder();
-  }
+  playFolder();
   
   //player_repeatAll(1);
 

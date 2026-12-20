@@ -323,6 +323,7 @@
 				},
 				"configVariables": [],
 				"riscvTargetProcessor": {
+					"qkmcpu": "",
 					"architecture": "rv32e",
 					"multiply_extension": false,
 					"atomic_extension": false,
@@ -356,7 +357,7 @@
 		"program": true,
 		"verify": true,
 		"reset": true,
-		"sdiPrintf": true,
+		"sdiPrintf": false,
 		"disablepowerout": false,
 		"clearcodeflash": false,
 		"disablecodeprotect": false,

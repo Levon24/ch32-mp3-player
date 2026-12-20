@@ -31,7 +31,7 @@ void player_read() {
   uint8_t cmd = rxBuffer[3];
   uint16_t value = (((uint16_t) rxBuffer[5]) << 8) | rxBuffer[6];
 #if (DEBUG_PRINT_ENABLE == 1)
-  printf("Return cmd: %02x, val: %04x\r\n", cmd, value);
+  printf("Return cmd: 0x%02x, val: 0x%04x\r\n", cmd, value);
 #endif
 
   switch (cmd) {
@@ -98,8 +98,6 @@ void player_rxData(uint8_t data) {
  *            -------- checksum --------
  */
 void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
-  int16_t checksum = 0x0000 - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
-
   txBuffer[0] = MH2024K_UART_START_BYTE;
   txBuffer[1] = MH2024K_UART_VERSION;
   txBuffer[2] = MH2024K_UART_DATA_LEN;
@@ -107,6 +105,9 @@ void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
   txBuffer[4] = ack;
   txBuffer[5] = high;
   txBuffer[6] = low;
+
+  int16_t checksum = 0x0000 - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
+  
   txBuffer[7] = checksum >> 8;
   txBuffer[8] = checksum;
   txBuffer[9] = MH2024K_UART_END_BYTE;
