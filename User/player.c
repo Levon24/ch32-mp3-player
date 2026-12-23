@@ -4,36 +4,87 @@
 #include "debug.h"
 #include "player.h"
 
-const enum player_module pModule = PLAYER_MINI; 
-const uint8_t pAck = 0x01; // 0x01 = module return feedback after the command, 0x00 = module not return feedback after the command
-enum player_callback pCallback = PLAYER_CALLBACK_UNDEFINED;
-
-uint8_t txBuffer[PLAYER_UART_FRAME_SIZE];
 uint8_t rxBuffer[PLAYER_UART_FRAME_SIZE];
-uint8_t rxPos = 0;
-uint8_t pReady = 0;
-uint8_t pDone = 0;
-uint8_t pOk = 0;
-uint8_t pSource = 0;
-uint8_t pReturn = 0;
-uint16_t pError = 0;
+uint8_t txBuffer[PLAYER_UART_FRAME_SIZE];
 
-uint8_t pFolder;
-uint8_t pFolders;
-uint16_t pTrack;
-uint16_t pTracks;
-uint16_t pVolume;
-uint16_t pPlayedTrack;
+uint8_t rxPos = 0;
+
+uint8_t playerReady = 0;
+uint8_t playerSource = 0;
+uint8_t playerError = 0;
+uint8_t playerOk = 0;
+uint8_t playerCommand = 0;
+uint16_t playerValue = 0;
+
+onReturn playerOnDone = NULL;
 
 /**
- * @brief Write buffer to USART1
+ * @brief Read data from player
+ * Read MP3 player command feedback
+ * NOTE:
+ *  - command feedback timeout 100msec(YX5200/AAxxxx)..350msec(GD3200B/PLAYER)
+ *  - DFPlayer RX data frame format:
+ *     0      1    2    3    4    5   6   7     8     9-byte
+ *     START, VER, LEN, CMD, ACK, DH, DL, SUMH, SUML, END
  */
-void player_write(uint8_t size) {
-  for (uint8_t p = 0; p < size; p++) {
-    USART_SendData(USART1, txBuffer[p]);
-    while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET) {
-      /* waiting for sending finish */
-    }
+void player_read() {
+  uint8_t cmd = rxBuffer[3];
+  uint16_t value = (((uint16_t) rxBuffer[5]) << 8) | rxBuffer[6];
+#if (DEBUG_PRINT_ENABLE == 1)
+  printf("Return cmd: 0x%02x, val: 0x%04x\r\n", cmd, value);
+#endif
+
+  switch (cmd) {
+    case PLAYER_RETURN_CODE_DONE:
+      if (playerOnDone != NULL) {
+        playerOnDone(value);
+      }
+      break;
+  
+    case PLAYER_RETURN_CODE_READY:
+      playerReady = 1;
+      playerSource = value;
+      break;
+
+    case PLAYER_RETURN_ERROR:
+      playerError = value;
+      break;
+    
+    case PLAYER_RETURN_CODE_OK_ACK:
+      playerOk = 1;
+      break;
+/*
+    case PLAYER_GET_FOLDER_FILES:
+      playerTracks = value;
+      break;
+
+    case PLAYER_GET_FOLDERS:
+      playerFolders = value;
+      break;
+*/
+    default:
+      playerCommand = cmd;
+      playerValue = value;
+      break;
+  }
+}
+
+/**
+ * @brief UART data from chip
+ * 
+ * @param data 
+ */
+void player_rxData(uint8_t data) {
+  if (rxPos == 0 && data != PLAYER_UART_START_BYTE) {
+    return;
+  }
+
+  rxBuffer[rxPos] = data;
+  rxPos++;
+
+  if (rxPos == PLAYER_UART_FRAME_SIZE || data == PLAYER_UART_END_BYTE) {
+    rxPos = 0;
+    player_read();
   }
 }
 
@@ -46,86 +97,40 @@ void player_write(uint8_t size) {
  *     START, VER, LEN, CMD, ACK, DH, DL, SUMH, SUML, END
  *            -------- checksum --------
  */
-void player_send(uint8_t cmd, uint8_t dh, uint8_t dl) {
+void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
   txBuffer[0] = PLAYER_UART_START_BYTE;
   txBuffer[1] = PLAYER_UART_VERSION;
   txBuffer[2] = PLAYER_UART_DATA_LEN;
   txBuffer[3] = cmd;
-  txBuffer[4] = pAck;
-  txBuffer[5] = dh;
-  txBuffer[6] = dl;
+  txBuffer[4] = ack;
+  txBuffer[5] = high;
+  txBuffer[6] = low;
 
-  int16_t checksum;
-  switch (pModule) {
-    case PLAYER_MINI:
-    case PLAYER_HW_247A:
-      checksum = 0x0000 - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
-      break;
-
-    case PLAYER_FN_X10P:
-      checksum = 0xFFFF - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6] + 1;
-      break;
-
-    case PLAYER_NO_CHECKSUM:
-    default:
-      //empty - no checksum calculation, not recomended for MCU without external crystal oscillator
-      break;
-  }
-
-  switch (pModule) {
-    case PLAYER_MINI:
-    case PLAYER_FN_X10P:
-    case PLAYER_HW_247A:
-      txBuffer[7] = checksum >> 8;
-      txBuffer[8] = checksum;
-      txBuffer[9] = PLAYER_UART_END_BYTE;
-      player_write(PLAYER_UART_FRAME_SIZE);
-
-      // GD3200B/MH2024K chip so slow & need delay after write command
-      if (pModule == PLAYER_HW_247A) {	
-        Delay_Ms(PLAYER_CMD_DELAY);
-      }
-      break;
-
-    case PLAYER_NO_CHECKSUM:
-    default:
-      txBuffer[7] = PLAYER_UART_END_BYTE;
-      player_write(PLAYER_UART_FRAME_SIZE - 2); // -2 =SUMH & SUML not used
-      break;
-  }
-}
-
-/**
- * @brief Read data from player
- * Read MP3 player command feedback
- * NOTE:
- *  - command feedback timeout 100msec(YX5200/AAxxxx)..350msec(GD3200B/MH2024K)
- *  - DFPlayer RX data frame format:
- *     0      1    2    3    4    5   6   7     8     9-byte
- *     START, VER, LEN, CMD, ACK, DH, DL, SUMH, SUML, END
- */
-void player_read(uint8_t size) {
-  memset(rxBuffer, 0, PLAYER_UART_FRAME_SIZE);
+  int16_t checksum = 0x0000 - txBuffer[1] - txBuffer[2] - txBuffer[3] - txBuffer[4] - txBuffer[5] - txBuffer[6];
   
-  for (uint8_t p = 0; p < size; p++) {
-    while (USART_GetFlagStatus(USART1, USART_FLAG_RXNE) == RESET) {
-      /* waiting for receiving finish */
+  txBuffer[7] = checksum >> 8;
+  txBuffer[8] = checksum;
+  txBuffer[9] = PLAYER_UART_END_BYTE;
+
+  for (uint8_t pos = 0; pos < PLAYER_UART_FRAME_SIZE; pos++) {
+    USART_SendData(USART1, txBuffer[pos]);
+    while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET) {
+      /* waiting for sending finish */
     }
-    txBuffer[p] = USART_ReceiveData(USART1);
   }
 }
 
 /**
- * @brief Get response from player
+ * @brief Waiting for player is Ready
+ * 
  */
-uint16_t player_response(uint8_t cmd) {
-  player_read(PLAYER_UART_FRAME_SIZE);
-  
-  if (rxBuffer[3] == cmd) {
-    // return DH, DL
-    return ((uint16_t) rxBuffer[5] << 8) | rxBuffer[6];
-  } else {
-    return 0;
+void player_waitReady() {
+  for (uint8_t t = 0; t < PLAYER_WAIT_RESET_TICKS; t++) {
+    if (playerReady > 0) {
+      return;
+    }
+
+    Delay_Ms(PLAYER_WAIT_TICK_MS);
   }
 }
 
@@ -134,10 +139,11 @@ uint16_t player_response(uint8_t cmd) {
  * NOTE:
  *  - files in the root must start with 4 decimal digits with leading zeros
  *  - example: SD_ROOT/0001 - My favorite song.mp3
- *  - donâ€™t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
+ *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playNext() {
-  player_send(PLAYER_PLAY_NEXT, 0, 0);
+  player_write(PLAYER_PLAY_NEXT, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -145,10 +151,11 @@ void player_playNext() {
  * NOTE:
  *  - files in the root must start with 4 decimal digits with leading zeros
  *  - example: SD_ROOT/0001 - My favorite song.mp3
- *  - donâ€™t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
+ *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playPrevious() {
-  player_send(PLAYER_PLAY_PREVIOUS, 0, 0);
+  player_write(PLAYER_PLAY_PREVIOUS, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -156,24 +163,28 @@ void player_playPrevious() {
  * NOTE:
  *  - files in the root must start with 4 decimal digits with leading zeros
  *  - example: SD_ROOT/0001 - My favorite song.mp3
- *  - donâ€™t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
+ *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playTrack(uint16_t track) {
-  player_send(PLAYER_PLAY_TRACK, (track >> 8), track);
+  player_write(PLAYER_PLAY_TRACK, 0, (track >> 8), track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
+
 
 /**
  * @brief Increase volume
  */
 void player_volumeUp() {
-  player_send(PLAYER_SET_VOLUME_UP, 0, 0);
+  player_write(PLAYER_SET_VOLUME_UP, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
  * @brief Decrease volume
  */
 void player_volumeDown() {
-  player_send(PLAYER_SET_VOLUME_DOWN, 0, 0);
+  player_write(PLAYER_SET_VOLUME_DOWN, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -181,10 +192,8 @@ void player_volumeDown() {
  * NOTE: Volume level: 0-30
  */
 void player_setVolume(uint8_t volume) {
-  pOk = 0;
-
-  player_send(PLAYER_SET_VOLUME, 0, volume);
-  pVolume = volume;
+  player_write(PLAYER_SET_VOLUME, 0, 0, volume);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -192,17 +201,19 @@ void player_setVolume(uint8_t volume) {
  * NOTE: 0:Normal/1:Pop/2:Rock/3:Jazz/4:Classic/5:Bass
  */
 void player_setEqualizer(uint8_t preset) {
-  player_send(PLAYER_SET_EQUALIZER, 0, preset);
+  player_write(PLAYER_SET_EQUALIZER, 0, 0, preset);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
  * @brief Specify single repeat playback (Tracks 0001-3000/9999)
  * NOTE:
  *	- command does't work when module is paused or stopped
- *	- donâ€™t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
+ *	- don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_repeatTrack(uint16_t track) {
-  player_send(PLAYER_REPEATE_TRACK, (track >> 8), track);
+  player_write(PLAYER_REPEATE_TRACK, 0, (track >> 8), track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -223,8 +234,8 @@ void player_repeatTrack(uint16_t track) {
  *	- wait 200ms to select source
  */
 void player_setSource(uint8_t source) {
-  pOk = 0;
-  player_send(PLAYER_SET_SOURCE, 0, source);
+  player_write(PLAYER_SET_SOURCE, 0, 0, source);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -236,7 +247,8 @@ void player_setSource(uint8_t source) {
  *  - looks like does nothing, consumption before & after command 24mA
  */
 void player_setSleepMode() {
-  player_send(PLAYER_SET_SLEEP_MODE, 0, 0);
+  player_write(PLAYER_SET_SLEEP_MODE, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -248,7 +260,8 @@ void player_setSleepMode() {
  *  - looks like does nothing, consumption before & after command 24mA
  */
 void player_setNormalMode() {
-  player_send(PLAYER_SET_NORMAL_MODE, 0, 0);
+  player_write(PLAYER_SET_NORMAL_MODE, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -257,21 +270,25 @@ void player_setNormalMode() {
  *  - wait for player to boot, 1.5sec..3sec depends on SD-card size
  */
 void player_reset() {
-  player_send(PLAYER_RESET, 0, 0);
+  player_write(PLAYER_RESET, 0, 0, 0);
+  playerReady = 0;
+  player_waitReady();
 }
 
 /**
  * @brief Resume playing current track, after pause or stop
  */
 void player_play() {
-  player_send(PLAYER_PLAY, 0, 0);
+  player_write(PLAYER_PLAY, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
  * @brief Pause current track
  */
 void player_pause() {
-  player_send(PLAYER_PAUSE, 0, 0);
+  player_write(PLAYER_PAUSE, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -281,8 +298,8 @@ void player_pause() {
  *  - up to 001..255 songs in each folder
  */
 void player_playFolder(uint8_t folder, uint8_t track) {
-  player_send(PLAYER_PLAY_FOLDER, folder, track);
-  pDone = 0;
+  player_write(PLAYER_PLAY_FOLDER, 0, folder, track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -294,7 +311,8 @@ void player_playFolder(uint8_t folder, uint8_t track) {
  *  - feature may not be supported by some modules!!!
  */
 void player_setDacGain(uint8_t enable, uint8_t gain) {
-  player_send(PLAYER_SET_DAC_GAIN, enable, gain);
+  player_write(PLAYER_SET_DAC_GAIN, 0, enable, gain);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -306,14 +324,15 @@ void player_setDacGain(uint8_t enable, uint8_t gain) {
  *
  *  - files in the root must start with 4 decimal digits with leading zeros
  *   - example: SD_ROOT/0001 - My favorite song.mp3
- *  - donâ€™t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
+ *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_repeatAll(uint8_t enable) {
-  player_send(PLAYER_REPEAT_ALL, 0, enable);
+  player_write(PLAYER_REPEAT_ALL, 0, 0, enable);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
- * @brief Specify playback of folder named â€œMP3â€
+ * @brief Specify playback of folder named ¡°MP3¡±
  * NOTE:
  *  - folder name must be "mp3" or "MP3"
  *  - up to 0001..9999 songs in each folder
@@ -323,7 +342,8 @@ void player_repeatAll(uint8_t enable) {
  *  - module speed will decrease as the folder gets bigger, place no more than 3000 tracks to keep the speed
  */
 void player_playMp3Folder(uint16_t track) {
-  player_send(PLAYER_PLAY_MP3_FOLDER, (track >> 8), track);
+  player_write(PLAYER_PLAY_MP3_FOLDER, 0, (track >> 8), track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -337,7 +357,8 @@ void player_playMp3Folder(uint16_t track) {
  *   - example: SD_ROOT/advert/0001 - My favorite song.mp3
  */
 void player_playAdvertFolder(uint16_t track) {
-  player_send(PLAYER_PLAY_ADVERT_FOLDER, (track >> 8), track);
+  player_write(PLAYER_PLAY_ADVERT_FOLDER, 0, (track >> 8), track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -351,7 +372,8 @@ void player_playAdvertFolder(uint16_t track) {
  *   - example: SD_ROOT/01/0001 - My favorite song.mp3
  */
 void player_play3000Folder(uint16_t track) {
-  player_send(PLAYER_PLAY_3000_FOLDER, (track >> 8), track);
+  player_write(PLAYER_PLAY_3000_FOLDER, 0, (track >> 8), track);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -360,7 +382,8 @@ void player_play3000Folder(uint16_t track) {
  *  - see playAdvertFolder() for details
  */
 void player_stopAdvertFolder() {
-  player_send(PLAYER_STOP_ADVERT_FOLDER, 0, 0);
+  player_write(PLAYER_STOP_ADVERT_FOLDER, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -369,7 +392,8 @@ void player_stopAdvertFolder() {
  *  - always call stop() after pause(), otherwise a new track from another folder won't play
  */
 void player_stop() {
-  player_send(PLAYER_STOP, 0, 0);
+  player_write(PLAYER_STOP, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -381,12 +405,8 @@ void player_stop() {
  *  - folder must start with 2 decimal digits with leading zeros
  */
 void player_repeatFolder(uint8_t folder) {
-  pOk = 0;
-
-  player_send(PLAYER_REPEAT_FOLDER, 0, folder);
-  
-  pFolder = folder;
-  pCallback = PLAYER_CALLBACK_PLAYED_TRACK;
+  player_write(PLAYER_REPEAT_FOLDER, 0, 0, folder);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -395,7 +415,8 @@ void player_repeatFolder(uint8_t folder) {
  *  - any playback command will switch back to normal playback mode ??
  */
 void player_randomAll() {
-  player_send(PLAYER_RANDOM_ALL_FILES, 0, 0);
+  player_write(PLAYER_RANDOM_ALL_FILES, 0, 0, 0);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -406,7 +427,8 @@ void player_randomAll() {
  *  - any playback command will switch back to normal playback mode
  */
 void player_repeatCurrentTrack(uint8_t repeat) {
-  player_send(PLAYER_LOOP_CURRENT_TRACK, 0, repeat);
+  player_write(PLAYER_LOOP_CURRENT_TRACK, 0, 0, repeat);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
 }
 
 /**
@@ -416,7 +438,256 @@ void player_repeatCurrentTrack(uint8_t repeat) {
  *  - DAC is turned on by default after boot or reset
  */
 void player_enableDac(uint8_t enable) {
-  player_send(PLAYER_SET_DAC, 0, enable);
+  player_write(PLAYER_SET_DAC, 0, 0, enable);
+  Delay_Ms(PLAYER_WAIT_CMD_MS);
+}
+
+/**
+ * @brief Get response for query command
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getResponse(uint8_t command) {
+  playerCommand = 0;
+  playerError = 0;
+
+  for (uint8_t t = 0; t < PLAYER_WAIT_QUERY_TICKS; t++) {
+    if (playerCommand == command) {
+      return playerValue;
+    }
+    if (playerError > 0) {
+      return 0;
+    }
+
+    Delay_Ms(PLAYER_WAIT_TICK_MS);
+  }
+
+  return 0;
+}
+
+/**
+ * @brief getStatus()
+
+    Get current module status
+
+    NOTE:
+    - this command does't interrupt current playback
+
+    - module response:
+    - 7E FF 06 42 00 yy xx zz ww EF
+      - yy=01 USB, yy=02 TF-card (for YX5200 chip, YX5300 chip or JL AAxxxx chip from Jieli only)
+        - xx=00 stop 
+        - xx=01 playing
+        - xx=02 pause
+      - yy=00
+        - xx=00 stop (for GD3200B chip only)
+        - xx=01 playing (for GD3200B chip only)
+        - xx=02 standby/sleep
+ * 
+ * @return uint8_t 
+ */
+uint16_t player_getStatus() {
+  player_write(PLAYER_GET_STATUS, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_STATUS);
+}
+
+/**
+ * Get total number of tracks in folder
+ * NOTE:
+ *  - this command interrupt current playback!!!
+ *  - return "0" on communication error
+ */
+uint16_t player_getFolderTracks(uint8_t folder) {
+  player_write(PLAYER_GET_FOLDER_FILES, 0, 0, folder);
+
+  return player_getResponse(PLAYER_GET_FOLDER_FILES);
+}
+
+/**
+ * @brief getVolume()
+
+    Get current volume
+
+    NOTE:
+    - volume range 0..30
+    - this command does't interrupt current playback
+    - return "0" on communication error
+ *
+ * @return uint8_t 
+ */
+uint8_t player_getVolume() {
+  player_write(PLAYER_GET_VOLUME, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_VOLUME);
+}
+
+/**
+ * @brief getEqualizer()
+
+    Get current Equalizer
+
+    NOTE:
+    - 0=Off, 1=Pop, 2=Rock, 3=Jazz, 4=Classic, 5=Bass
+    - this command does't interrupt current playback
+    - feature may not be supported by some modules!!!
+    - return "0" on communication error
+ * 
+ * @return uint8_t 
+ */
+uint8_t player_getEqualizer() {
+  player_write(PLAYER_GET_EQUALIZER, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_EQUALIZER);
+}
+
+/**
+ * @brief getPlayMode()
+
+    Get current play mode
+
+    NOTE:
+    - 0=loop all, 1=loop folder, 2=loop track, 3=random, 4=disable
+    - this command does't interrupt current playback
+    - feature may not be supported by some modules!!!
+    - return "0" on communication error
+ * 
+ * @return uint8_t 
+ */
+uint8_t player_getPlayMode() {
+  player_write(PLAYER_GET_PLAY_MODE, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_PLAY_MODE);
+}
+
+/**
+ * @brief getVersion()
+
+    Get software version
+
+    NOTE:
+    - my JL AAxxxx chip return 0x08
+    - my GD3200B chip return
+      - 0A 77 77 77 2E 67 64 6B 65 6A 69 2E 63 6F 6D 0A  .www.gdkeji.com.
+        47 44 33 32 30 30 42 2D 56 34 2E 30 0A 32 30 32  GD3200B-V4.0.202
+        30 2D 31 31 2D 32 35 20 32 32 3A 30 31 0A        0-11-25 22:01. 
+
+    - this command does't interrupt current playback
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getVerion() {
+  player_write(PLAYER_GET_VERSION, 0, 0, 0);
+
+  //TODO: parse GD3200B version
+  return player_getResponse(PLAYER_GET_VERSION);
+}
+
+/**
+ * @brief getTotalTracksUSB()
+
+    Get total number of tracks on USB-Disk
+
+    NOTE:
+    - this command interrupt current playback!!!
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getUsbFiles() {
+  player_write(PLAYER_GET_USB_FILES, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_USB_FILES);
+}
+
+/**
+ * @brief getTotalTracksSD()
+
+    Get total number of tracks on TF-Card 
+
+    NOTE:
+    - return number even if SD-card is removed
+    - this command interrupt current playback!!!
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getTfFiles() {
+  player_write(PLAYER_GET_TF_FILES, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_TF_FILES);
+}
+
+/**
+ * @brief getTotalTracksSD()
+
+    Get total number of tracks on TF-Card 
+
+    NOTE:
+    - return number even if SD-card is removed
+    - this command interrupt current playback!!!
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getFlashFiles() {
+  player_write(PLAYER_GET_FLASH_FILES, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_FLASH_FILES);
+}
+
+/**
+ * @brief getTrackUSB()
+
+    Get currently playing track number on USB-Disk
+
+    NOTE:
+    - return track number while track is playing
+    - this command does't interrupt current playback
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getUsbTrack() {
+  player_write(PLAYER_GET_USB_TRACK, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_USB_TRACK);
+}
+
+/**
+ * @brief getTrackSD()
+
+    Get currently playing track number on TF-Card
+
+    NOTE:
+    - return track number while track is playing
+    - this command does't interrupt current playback
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getTfTrack() {
+  player_write(PLAYER_GET_TF_TRACK, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_TF_TRACK);
+}
+
+/**
+ * @brief getTrackNORFlash()
+
+    Get currently playing track number on NOR-Flash
+
+    NOTE:
+    - feature may not be supported by some modules!!!
+    - return "0" on communication error
+ * 
+ * @return uint16_t 
+ */
+uint16_t player_getFlashTrack() {
+  player_write(PLAYER_GET_FLASH_TRACK, 0, 0, 0);
+
+  return player_getResponse(PLAYER_GET_FLASH_TRACK);
 }
 
 /**
@@ -429,63 +700,8 @@ void player_enableDac(uint8_t enable) {
  *
  *  - my module doesn't support this command, 1-st time it returns 0x04 & 2-nd time 0x07 than stop play
  */
-void player_getTotalFolders() {
-  pReturn = 0;
-  player_send(PLAYER_GET_FOLDERS, 0, 0);
-}
+uint8_t player_getFolders() {
+  player_write(PLAYER_GET_FOLDERS, 0, 0, 0);
 
-/**
- * Get total number of tracks in folder
- * NOTE:
- *  - this command interrupt current playback!!!
- *  - return "0" on communication error
- */
-void player_getTotalFolderTracks(uint8_t folder) {
-  pReturn = 0;
-  player_send(PLAYER_GET_FOLDER_FILES, 0, folder);
-}
-
-/**
- * @brief Process return code
- */
-void player_return() {
-  uint8_t cmd = rxBuffer[3];
-  uint16_t value = ((uint16_t) rxBuffer[5] << 8) | rxBuffer[6];
-  //printf("Response cmd: %02x, val: %04x\r\n", cmd, value);
-
-  switch (cmd) {
-    case PLAYER_RETURN_CODE_DONE:
-      pDone = 1;
-      switch (pCallback) {
-        case PLAYER_CALLBACK_PLAYED_TRACK:
-          pPlayedTrack = value;
-          break;
-        case PLAYER_CALLBACK_UNDEFINED:
-          break;
-      }
-      break;
-  
-    case PLAYER_RETURN_CODE_READY:
-      pSource = value;
-      pReady = 1;
-      break;
-
-    case PLAYER_RETURN_ERROR:
-      pError = value;
-      break;
-    
-    case PLAYER_RETURN_CODE_OK_ACK:
-      pOk = 1;
-      break;
-
-    case PLAYER_GET_FOLDERS:
-      pFolders = value;
-      pReturn = 1;
-      break;
-
-    case PLAYER_GET_FOLDER_FILES:
-      pTracks = value;
-      pReturn = 1;
-      break;
-  }
+  return player_getResponse(PLAYER_GET_FOLDERS);
 }
