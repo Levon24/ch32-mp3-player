@@ -21,9 +21,15 @@ extern "C" {
 #define BUTTON_DELAY  0
 
 enum menu_state {
+  MENU_PLAY_MODE,
   MENU_FOLDER,
   MENU_TRACK,
 	MENU_VOLUME,
+};
+
+enum play_mode {
+  PLAY_SEQUENCE,
+  PLAY_RANDOM
 };
 
 enum _button {

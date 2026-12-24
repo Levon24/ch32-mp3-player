@@ -6,8 +6,8 @@
 #include "main.h"
 
 /* Global Variable */
-uint8_t volume = 6;
-uint8_t folder = 2;
+uint8_t volume = 10;
+uint8_t folder = 1;
 uint8_t folders = 0;
 uint16_t track = 0;
 uint16_t tracks = 0;
@@ -20,7 +20,11 @@ extern onReturn playerOnDone;
 
 extern const uint8_t font8x8[][8];
 
-enum menu_state state = MENU_FOLDER;
+enum menu_state menuState = MENU_PLAY_MODE;
+
+enum play_mode playMode = PLAY_RANDOM;
+const char playModeStr[][9] = {"Sequence", "~Random~"};
+
 const uint16_t masks[BUTTONS] = {BUTTON_NEXT, BUTTON_PLAY, BUTTON_UP, BUTTON_DOWN};
 _button_t buttons[BUTTONS];
 
@@ -167,23 +171,23 @@ void displayShow() {
   char buff[17];
   uint8_t line[128];
 
-  sprintf(buff, "%cFolder:  %2d/ %2d", (state == MENU_FOLDER ? '>' : ' '), folder, folders);
+  sprintf(buff, "%cMode:  %s", (menuState == MENU_PLAY_MODE ? '>' : ' '), playModeStr[playMode]);
   text(buff, line);
   display_sendData(0, line, sizeof(line));
 
-  sprintf(buff, "%cTrack:  %3d/%3d", (state == MENU_TRACK ? '>' : ' '), track, tracks);
+  sprintf(buff, "%cFolder:  %2d/ %2d", (menuState == MENU_FOLDER ? '>' : ' '), folder, folders);
   text(buff, line);
   display_sendData(1, line, sizeof(line));
 
-  sprintf(buff, "%cVolume: %2d Ok:%1d", (state == MENU_VOLUME ? '>' : ' '), volume, playerOk);
+  sprintf(buff, "%cTrack:  %3d/%3d", (menuState == MENU_TRACK ? '>' : ' '), track, tracks);
   text(buff, line);
   display_sendData(2, line, sizeof(line));
 
-  sprintf(buff, "R: %1d S: %2d E: %2d", playerReady, playerSource, playerError);
+  sprintf(buff, "%cVolume: %2d E:%2d", (menuState == MENU_VOLUME ? '>' : ' '), volume, playerError);
   text(buff, line);
   display_sendData(3, line, sizeof(line));
 
-  //sprintf(buff, "R: %1d, D: %1d, O: %1d", pReady, pDone, pOk);
+  //sprintf(buff, "R: %1d S: %2d E: %2d", playerReady, playerSource, playerError);
   //text(buff, line);
   //display_sendData(3, line, sizeof(line));
 }
@@ -215,26 +219,29 @@ void buttonsScan() {
 }
 
 /**
- * @brief Play some track
- * 
- */
-void playRandomTrack() {
-  if (tracks > 0) {
-    //pTrack = (adcRand() % pTracks) + 1;
-    track = (rand() % tracks) + 1;
-
-    player_playFolder(folder, track);
-    //waitOk(70, 20);
-  }
-}
-
-/**
  * @brief Callback for OnDone
  * 
  * @return onReturn 
  */
-void playerDone(uint16_t track) {
-  playRandomTrack();
+void playerDone(uint16_t doneTrack) {
+  if (tracks > 0) {
+    switch (playMode) {
+      case PLAY_SEQUENCE:
+        if (track < tracks) {
+          track++;
+        } else {
+          track = 1;
+        }
+        break;
+
+      case PLAY_RANDOM:
+        //pTrack = (adcRand() % pTracks) + 1;
+        track = (rand() % tracks) + 1;
+        break;
+    }
+
+    player_playFolder(folder, track);
+  }
 }
 
 /**
@@ -244,7 +251,18 @@ void playerDone(uint16_t track) {
 void playFolder() {
   tracks = player_getFolderTracks(folder);
   if (tracks > 0) {
-    playRandomTrack();
+    switch (playMode) {
+      case PLAY_SEQUENCE:
+        track = 1;
+        break;
+
+      case PLAY_RANDOM:
+        //pTrack = (adcRand() % pTracks) + 1;
+        track = (rand() % tracks) + 1;
+        break;
+    }
+
+    player_playFolder(folder, track);
   }
 }
 
@@ -281,7 +299,6 @@ int main(void) {
   playerOnDone = &playerDone;
   
   //player_reset();
-  //Delay_Ms(PLAYER_BOOT_DELAY);
   player_waitReady();
 
   //player_setSource(PLAYER_DEVICE_TF_CARD);
@@ -302,57 +319,72 @@ int main(void) {
     }
   }
   
-  //volume = 5;
   player_setVolume(volume);
 
   // Default
   playFolder();
   
-  //player_repeatAll(1);
-
   while (1) {
     buttonsScan();
 
-    switch (state) {
+    switch (menuState) {
+      case MENU_PLAY_MODE:
+        if (buttons[next].pressed > 0) {
+          menuState = MENU_FOLDER;
+        }
+        if (buttons[play].pressed > 0) {
+          playFolder();
+        }
+        if (buttons[up].pressed > 0 || buttons[down].pressed > 0) {
+          if (playMode == PLAY_SEQUENCE) {
+            playMode = PLAY_RANDOM;
+          } else {
+            playMode = PLAY_SEQUENCE;
+          }
+        }
+        break;
+
       case MENU_FOLDER:
         if (buttons[next].pressed > 0) {
-          state = MENU_TRACK;
+          menuState = MENU_TRACK;
+        }
+        if (buttons[play].pressed > 0) {
+          playFolder();
         }
         if (buttons[up].pressed > 0) {
           if (folder < folders) {
             folder++;
-            playFolder();
           }
         }
         if (buttons[down].pressed > 0) {
           if (folder > FOLDER_MIN) {
             folder--;
-            playFolder();
           }
         }
         break;
     
       case MENU_TRACK:
         if (buttons[next].pressed > 0) {
-          state = MENU_VOLUME;
+          menuState = MENU_VOLUME;
+        }
+        if (buttons[play].pressed > 0) {
+          player_playFolder(folder, track);
         }
         if (buttons[up].pressed > 0) {
           if (track < tracks) {
             track++;
-            player_playFolder(folder, track);
           }
         }
         if (buttons[down].pressed > 0) {
           if (track > TRACK_MIN) {
             track--;
-            player_playFolder(folder, track);
           }
         }
         break;
 
       case MENU_VOLUME:
         if (buttons[next].pressed > 0) {
-          state = MENU_FOLDER;
+          menuState = MENU_PLAY_MODE;
         }
         if (buttons[up].pressed > 0) {
           if (volume < VOLUME_MAX) {
@@ -368,11 +400,7 @@ int main(void) {
         }        
         break;
     }
-/*
-    if (pDone == 1) {
-      playRandomTrack();
-    }
-*/
+
     displayShow();
     Delay_Ms(50);
   }
