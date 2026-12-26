@@ -21,8 +21,8 @@ extern onReturn playerOnDone;
 extern const uint8_t font8x8[][8];
 
 enum menu_state menuState = MENU_PLAY_MODE;
-
 enum play_mode playMode = PLAY_RANDOM;
+enum play_state playState = STOP;
 const char playModeStr[][9] = {"Sequence", "~Random~"};
 
 const uint16_t masks[BUTTONS] = {BUTTON_NEXT, BUTTON_PLAY, BUTTON_UP, BUTTON_DOWN};
@@ -263,6 +263,7 @@ void playFolder() {
     }
 
     player_playFolder(folder, track);
+    playState = PLAY;
   }
 }
 
@@ -368,7 +369,13 @@ int main(void) {
           menuState = MENU_VOLUME;
         }
         if (buttons[play].pressed > 0) {
-          player_playFolder(folder, track);
+          if (playState == STOP) {
+            player_playFolder(folder, track);
+            playState = PLAY;
+          } else {
+            player_stop();
+            playState = STOP;
+          }
         }
         if (buttons[up].pressed > 0) {
           if (track < tracks) {
@@ -385,6 +392,15 @@ int main(void) {
       case MENU_VOLUME:
         if (buttons[next].pressed > 0) {
           menuState = MENU_PLAY_MODE;
+        }
+        if (buttons[play].pressed > 0) {
+          if (playState == STOP) {
+            player_playFolder(folder, track);
+            playState = PLAY;
+          } else {
+            player_stop();
+            playState = STOP;
+          }
         }
         if (buttons[up].pressed > 0) {
           if (volume < VOLUME_MAX) {

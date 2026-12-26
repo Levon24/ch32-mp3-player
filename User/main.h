@@ -32,6 +32,11 @@ enum play_mode {
   PLAY_RANDOM
 };
 
+enum play_state {
+  STOP,
+  PLAY
+};
+
 enum _button {
   next,
 	play,
