@@ -1,5 +1,5 @@
-#ifndef _DISPLAY_H
-#define _DISPLAY_H
+#ifndef _SSD1306_H
+#define _SSD1306_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,9 +48,9 @@ extern "C" {
 #define SSD1306_VERT_AND_RIGHT_HORIZ_SCROLL 0x29
 #define SSD1306_VERT_AND_LEFT_HORIZ_SCROLL  0x2A
 
-#define DISPLAY_CMD_DISPLAY_ON			  0xAF
-#define DISPLAY_CMD_NORMAL_DISPLAY		0xA6
-#define DISPLAY_CMD_INVERSE_DISPLAY	  0xA7
+#define SSD1306_CMD_DISPLAY_ON			  0xAF
+#define SSD1306_CMD_NORMAL_DISPLAY		0xA6
+#define SSD1306_CMD_INVERSE_DISPLAY	  0xA7
 
 void display_init();
 void display_send(uint8_t command, uint8_t *data, uint8_t size);

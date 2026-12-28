@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include "debug.h"
-#include "player.h"
-#include "display.h"
+#include "mh2024k.h"
+#include "ssd1306.h"
 #include "fonts.h"
 #include "main.h"
 
@@ -16,7 +16,7 @@ extern uint8_t playerOk;
 extern uint8_t playerReady;
 extern uint8_t playerSource;
 extern uint8_t playerError;
-extern onReturn playerOnDone;
+extern uint8_t playerDone;
 
 extern const uint8_t font8x8[][8];
 
@@ -219,32 +219,6 @@ void buttonsScan() {
 }
 
 /**
- * @brief Callback for OnDone
- * 
- * @return onReturn 
- */
-void playerDone(uint16_t doneTrack) {
-  if (tracks > 0) {
-    switch (playMode) {
-      case PLAY_SEQUENCE:
-        if (track < tracks) {
-          track++;
-        } else {
-          track = 1;
-        }
-        break;
-
-      case PLAY_RANDOM:
-        //pTrack = (adcRand() % pTracks) + 1;
-        track = (rand() % tracks) + 1;
-        break;
-    }
-
-    player_playFolder(folder, track);
-  }
-}
-
-/**
  * @brief Play some folder
  * 
  */
@@ -296,8 +270,6 @@ int main(void) {
   displayShow();
 
   srand(adcRand());
-
-  playerOnDone = &playerDone;
   
   //player_reset();
   player_waitReady();
@@ -418,6 +390,30 @@ int main(void) {
     }
 
     displayShow();
+
+    if (playerDone > 0) {
+      if (tracks > 0) {
+        switch (playMode) {
+          case PLAY_SEQUENCE:
+            if (track < tracks) {
+              track++;
+            } else {
+              track = 1;
+            }
+            break;
+
+          case PLAY_RANDOM:
+            //pTrack = (adcRand() % pTracks) + 1;
+            track = (rand() % tracks) + 1;
+            break;
+        }
+
+        player_playFolder(folder, track);
+      }
+      
+      playerDone = 0;
+    }
+
     Delay_Ms(50);
   }
 }

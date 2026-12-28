@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <ch32v00x.h>
-#include "display.h"
+#include "ssd1306.h"
 
 /**
  * Send data to display

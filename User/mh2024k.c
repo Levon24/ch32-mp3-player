@@ -2,10 +2,10 @@
 #include <ch32v00x.h>
 #include <string.h>
 #include "debug.h"
-#include "player.h"
+#include "mh2024k.h"
 
-uint8_t rxBuffer[PLAYER_UART_FRAME_SIZE];
-uint8_t txBuffer[PLAYER_UART_FRAME_SIZE];
+uint8_t rxBuffer[MH2024K_UART_FRAME_SIZE];
+uint8_t txBuffer[MH2024K_UART_FRAME_SIZE];
 
 uint8_t rxPos = 0;
 
@@ -13,16 +13,15 @@ uint8_t playerReady = 0;
 uint8_t playerSource = 0;
 uint8_t playerError = 0;
 uint8_t playerOk = 0;
+uint8_t playerDone = 0;
 uint8_t playerCommand = 0;
 uint16_t playerValue = 0;
-
-onReturn playerOnDone = NULL;
 
 /**
  * @brief Read data from player
  * Read MP3 player command feedback
  * NOTE:
- *  - command feedback timeout 100msec(YX5200/AAxxxx)..350msec(GD3200B/PLAYER)
+ *  - command feedback timeout 100msec(YX5200/AAxxxx)..350msec(GD3200B/MH2024K)
  *  - DFPlayer RX data frame format:
  *     0      1    2    3    4    5   6   7     8     9-byte
  *     START, VER, LEN, CMD, ACK, DH, DL, SUMH, SUML, END
@@ -35,30 +34,28 @@ void player_read() {
 #endif
 
   switch (cmd) {
-    case PLAYER_RETURN_CODE_DONE:
-      if (playerOnDone != NULL) {
-        playerOnDone(value);
-      }
+    case MH2024K_RETURN_CODE_DONE:
+      playerDone = 1;
       break;
   
-    case PLAYER_RETURN_CODE_READY:
+    case MH2024K_RETURN_CODE_READY:
       playerReady = 1;
       playerSource = value;
       break;
 
-    case PLAYER_RETURN_ERROR:
+    case MH2024K_RETURN_ERROR:
       playerError = value;
       break;
     
-    case PLAYER_RETURN_CODE_OK_ACK:
+    case MH2024K_RETURN_CODE_OK_ACK:
       playerOk = 1;
       break;
 /*
-    case PLAYER_GET_FOLDER_FILES:
+    case MH2024K_GET_FOLDER_FILES:
       playerTracks = value;
       break;
 
-    case PLAYER_GET_FOLDERS:
+    case MH2024K_GET_FOLDERS:
       playerFolders = value;
       break;
 */
@@ -75,14 +72,14 @@ void player_read() {
  * @param data 
  */
 void player_rxData(uint8_t data) {
-  if (rxPos == 0 && data != PLAYER_UART_START_BYTE) {
+  if (rxPos == 0 && data != MH2024K_UART_START_BYTE) {
     return;
   }
 
   rxBuffer[rxPos] = data;
   rxPos++;
 
-  if (rxPos == PLAYER_UART_FRAME_SIZE || data == PLAYER_UART_END_BYTE) {
+  if (rxPos == MH2024K_UART_FRAME_SIZE || data == MH2024K_UART_END_BYTE) {
     rxPos = 0;
     player_read();
   }
@@ -98,9 +95,9 @@ void player_rxData(uint8_t data) {
  *            -------- checksum --------
  */
 void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
-  txBuffer[0] = PLAYER_UART_START_BYTE;
-  txBuffer[1] = PLAYER_UART_VERSION;
-  txBuffer[2] = PLAYER_UART_DATA_LEN;
+  txBuffer[0] = MH2024K_UART_START_BYTE;
+  txBuffer[1] = MH2024K_UART_VERSION;
+  txBuffer[2] = MH2024K_UART_DATA_LEN;
   txBuffer[3] = cmd;
   txBuffer[4] = ack;
   txBuffer[5] = high;
@@ -110,9 +107,9 @@ void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
   
   txBuffer[7] = checksum >> 8;
   txBuffer[8] = checksum;
-  txBuffer[9] = PLAYER_UART_END_BYTE;
+  txBuffer[9] = MH2024K_UART_END_BYTE;
 
-  for (uint8_t pos = 0; pos < PLAYER_UART_FRAME_SIZE; pos++) {
+  for (uint8_t pos = 0; pos < MH2024K_UART_FRAME_SIZE; pos++) {
     USART_SendData(USART1, txBuffer[pos]);
     while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET) {
       /* waiting for sending finish */
@@ -125,12 +122,12 @@ void player_write(uint8_t cmd, uint8_t ack, uint8_t high, uint8_t low) {
  * 
  */
 void player_waitReady() {
-  for (uint8_t t = 0; t < PLAYER_WAIT_RESET_TICKS; t++) {
+  for (uint8_t t = 0; t < MH2024K_WAIT_RESET_TICKS; t++) {
     if (playerReady > 0) {
       return;
     }
 
-    Delay_Ms(PLAYER_WAIT_TICK_MS);
+    Delay_Ms(MH2024K_WAIT_TICK_MS);
   }
 }
 
@@ -142,8 +139,9 @@ void player_waitReady() {
  *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playNext() {
-  player_write(PLAYER_PLAY_NEXT, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_NEXT, 0, 0, 0);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -154,8 +152,9 @@ void player_playNext() {
  *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playPrevious() {
-  player_write(PLAYER_PLAY_PREVIOUS, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_PREVIOUS, 0, 0, 0);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -166,8 +165,9 @@ void player_playPrevious() {
  *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_playTrack(uint16_t track) {
-  player_write(PLAYER_PLAY_TRACK, 0, (track >> 8), track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_TRACK, 0, (track >> 8), track);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 
@@ -175,16 +175,16 @@ void player_playTrack(uint16_t track) {
  * @brief Increase volume
  */
 void player_volumeUp() {
-  player_write(PLAYER_SET_VOLUME_UP, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_VOLUME_UP, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
  * @brief Decrease volume
  */
 void player_volumeDown() {
-  player_write(PLAYER_SET_VOLUME_DOWN, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_VOLUME_DOWN, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -192,8 +192,8 @@ void player_volumeDown() {
  * NOTE: Volume level: 0-30
  */
 void player_setVolume(uint8_t volume) {
-  player_write(PLAYER_SET_VOLUME, 0, 0, volume);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_VOLUME, 0, 0, volume);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -201,8 +201,8 @@ void player_setVolume(uint8_t volume) {
  * NOTE: 0:Normal/1:Pop/2:Rock/3:Jazz/4:Classic/5:Bass
  */
 void player_setEqualizer(uint8_t preset) {
-  player_write(PLAYER_SET_EQUALIZER, 0, 0, preset);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_EQUALIZER, 0, 0, preset);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -212,8 +212,9 @@ void player_setEqualizer(uint8_t preset) {
  *	- don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_repeatTrack(uint16_t track) {
-  player_write(PLAYER_REPEATE_TRACK, 0, (track >> 8), track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_REPEATE_TRACK, 0, (track >> 8), track);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -234,8 +235,9 @@ void player_repeatTrack(uint16_t track) {
  *	- wait 200ms to select source
  */
 void player_setSource(uint8_t source) {
-  player_write(PLAYER_SET_SOURCE, 0, 0, source);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_SOURCE, 0, 0, source);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -247,8 +249,8 @@ void player_setSource(uint8_t source) {
  *  - looks like does nothing, consumption before & after command 24mA
  */
 void player_setSleepMode() {
-  player_write(PLAYER_SET_SLEEP_MODE, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_SLEEP_MODE, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -260,8 +262,8 @@ void player_setSleepMode() {
  *  - looks like does nothing, consumption before & after command 24mA
  */
 void player_setNormalMode() {
-  player_write(PLAYER_SET_NORMAL_MODE, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_NORMAL_MODE, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -270,8 +272,9 @@ void player_setNormalMode() {
  *  - wait for player to boot, 1.5sec..3sec depends on SD-card size
  */
 void player_reset() {
-  player_write(PLAYER_RESET, 0, 0, 0);
+  player_write(MH2024K_RESET, 0, 0, 0);
   playerReady = 0;
+  playerDone = 0;
   player_waitReady();
 }
 
@@ -279,16 +282,16 @@ void player_reset() {
  * @brief Resume playing current track, after pause or stop
  */
 void player_play() {
-  player_write(PLAYER_PLAY, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
  * @brief Pause current track
  */
 void player_pause() {
-  player_write(PLAYER_PAUSE, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PAUSE, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -298,8 +301,8 @@ void player_pause() {
  *  - up to 001..255 songs in each folder
  */
 void player_playFolder(uint8_t folder, uint8_t track) {
-  player_write(PLAYER_PLAY_FOLDER, 0, folder, track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_FOLDER, 0, folder, track);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -311,8 +314,8 @@ void player_playFolder(uint8_t folder, uint8_t track) {
  *  - feature may not be supported by some modules!!!
  */
 void player_setDacGain(uint8_t enable, uint8_t gain) {
-  player_write(PLAYER_SET_DAC_GAIN, 0, enable, gain);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_DAC_GAIN, 0, enable, gain);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -327,8 +330,9 @@ void player_setDacGain(uint8_t enable, uint8_t gain) {
  *  - don¡¯t copy 0003.mp3 & then 0001.mp3, because 0003.mp3 will be played first
  */
 void player_repeatAll(uint8_t enable) {
-  player_write(PLAYER_REPEAT_ALL, 0, 0, enable);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_REPEAT_ALL, 0, 0, enable);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -342,8 +346,9 @@ void player_repeatAll(uint8_t enable) {
  *  - module speed will decrease as the folder gets bigger, place no more than 3000 tracks to keep the speed
  */
 void player_playMp3Folder(uint16_t track) {
-  player_write(PLAYER_PLAY_MP3_FOLDER, 0, (track >> 8), track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_MP3_FOLDER, 0, (track >> 8), track);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -357,8 +362,9 @@ void player_playMp3Folder(uint16_t track) {
  *   - example: SD_ROOT/advert/0001 - My favorite song.mp3
  */
 void player_playAdvertFolder(uint16_t track) {
-  player_write(PLAYER_PLAY_ADVERT_FOLDER, 0, (track >> 8), track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_ADVERT_FOLDER, 0, (track >> 8), track);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -372,8 +378,9 @@ void player_playAdvertFolder(uint16_t track) {
  *   - example: SD_ROOT/01/0001 - My favorite song.mp3
  */
 void player_play3000Folder(uint16_t track) {
-  player_write(PLAYER_PLAY_3000_FOLDER, 0, (track >> 8), track);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_PLAY_3000_FOLDER, 0, (track >> 8), track);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -382,8 +389,8 @@ void player_play3000Folder(uint16_t track) {
  *  - see playAdvertFolder() for details
  */
 void player_stopAdvertFolder() {
-  player_write(PLAYER_STOP_ADVERT_FOLDER, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_STOP_ADVERT_FOLDER, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -392,8 +399,8 @@ void player_stopAdvertFolder() {
  *  - always call stop() after pause(), otherwise a new track from another folder won't play
  */
 void player_stop() {
-  player_write(PLAYER_STOP, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_STOP, 0, 0, 0);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -405,8 +412,9 @@ void player_stop() {
  *  - folder must start with 2 decimal digits with leading zeros
  */
 void player_repeatFolder(uint8_t folder) {
-  player_write(PLAYER_REPEAT_FOLDER, 0, 0, folder);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_REPEAT_FOLDER, 0, 0, folder);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -415,8 +423,9 @@ void player_repeatFolder(uint8_t folder) {
  *  - any playback command will switch back to normal playback mode ??
  */
 void player_randomAll() {
-  player_write(PLAYER_RANDOM_ALL_FILES, 0, 0, 0);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_RANDOM_ALL_FILES, 0, 0, 0);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -427,8 +436,9 @@ void player_randomAll() {
  *  - any playback command will switch back to normal playback mode
  */
 void player_repeatCurrentTrack(uint8_t repeat) {
-  player_write(PLAYER_LOOP_CURRENT_TRACK, 0, 0, repeat);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_LOOP_CURRENT_TRACK, 0, 0, repeat);
+  playerDone = 0;
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -438,8 +448,8 @@ void player_repeatCurrentTrack(uint8_t repeat) {
  *  - DAC is turned on by default after boot or reset
  */
 void player_enableDac(uint8_t enable) {
-  player_write(PLAYER_SET_DAC, 0, 0, enable);
-  Delay_Ms(PLAYER_WAIT_CMD_MS);
+  player_write(MH2024K_SET_DAC, 0, 0, enable);
+  Delay_Ms(MH2024K_WAIT_CMD_MS);
 }
 
 /**
@@ -451,7 +461,7 @@ uint16_t player_getResponse(uint8_t command) {
   playerCommand = 0;
   playerError = 0;
 
-  for (uint8_t t = 0; t < PLAYER_WAIT_QUERY_TICKS; t++) {
+  for (uint8_t t = 0; t < MH2024K_WAIT_QUERY_TICKS; t++) {
     if (playerCommand == command) {
       return playerValue;
     }
@@ -459,7 +469,7 @@ uint16_t player_getResponse(uint8_t command) {
       return 0;
     }
 
-    Delay_Ms(PLAYER_WAIT_TICK_MS);
+    Delay_Ms(MH2024K_WAIT_TICK_MS);
   }
 
   return 0;
@@ -487,9 +497,9 @@ uint16_t player_getResponse(uint8_t command) {
  * @return uint8_t 
  */
 uint16_t player_getStatus() {
-  player_write(PLAYER_GET_STATUS, 0, 0, 0);
+  player_write(MH2024K_GET_STATUS, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_STATUS);
+  return player_getResponse(MH2024K_GET_STATUS);
 }
 
 /**
@@ -499,9 +509,9 @@ uint16_t player_getStatus() {
  *  - return "0" on communication error
  */
 uint16_t player_getFolderTracks(uint8_t folder) {
-  player_write(PLAYER_GET_FOLDER_FILES, 0, 0, folder);
+  player_write(MH2024K_GET_FOLDER_FILES, 0, 0, folder);
 
-  return player_getResponse(PLAYER_GET_FOLDER_FILES);
+  return player_getResponse(MH2024K_GET_FOLDER_FILES);
 }
 
 /**
@@ -517,9 +527,9 @@ uint16_t player_getFolderTracks(uint8_t folder) {
  * @return uint8_t 
  */
 uint8_t player_getVolume() {
-  player_write(PLAYER_GET_VOLUME, 0, 0, 0);
+  player_write(MH2024K_GET_VOLUME, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_VOLUME);
+  return player_getResponse(MH2024K_GET_VOLUME);
 }
 
 /**
@@ -536,9 +546,9 @@ uint8_t player_getVolume() {
  * @return uint8_t 
  */
 uint8_t player_getEqualizer() {
-  player_write(PLAYER_GET_EQUALIZER, 0, 0, 0);
+  player_write(MH2024K_GET_EQUALIZER, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_EQUALIZER);
+  return player_getResponse(MH2024K_GET_EQUALIZER);
 }
 
 /**
@@ -555,9 +565,9 @@ uint8_t player_getEqualizer() {
  * @return uint8_t 
  */
 uint8_t player_getPlayMode() {
-  player_write(PLAYER_GET_PLAY_MODE, 0, 0, 0);
+  player_write(MH2024K_GET_PLAY_MODE, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_PLAY_MODE);
+  return player_getResponse(MH2024K_GET_PLAY_MODE);
 }
 
 /**
@@ -578,10 +588,10 @@ uint8_t player_getPlayMode() {
  * @return uint16_t 
  */
 uint16_t player_getVerion() {
-  player_write(PLAYER_GET_VERSION, 0, 0, 0);
+  player_write(MH2024K_GET_VERSION, 0, 0, 0);
 
   //TODO: parse GD3200B version
-  return player_getResponse(PLAYER_GET_VERSION);
+  return player_getResponse(MH2024K_GET_VERSION);
 }
 
 /**
@@ -596,9 +606,9 @@ uint16_t player_getVerion() {
  * @return uint16_t 
  */
 uint16_t player_getUsbFiles() {
-  player_write(PLAYER_GET_USB_FILES, 0, 0, 0);
+  player_write(MH2024K_GET_USB_FILES, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_USB_FILES);
+  return player_getResponse(MH2024K_GET_USB_FILES);
 }
 
 /**
@@ -614,9 +624,9 @@ uint16_t player_getUsbFiles() {
  * @return uint16_t 
  */
 uint16_t player_getTfFiles() {
-  player_write(PLAYER_GET_TF_FILES, 0, 0, 0);
+  player_write(MH2024K_GET_TF_FILES, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_TF_FILES);
+  return player_getResponse(MH2024K_GET_TF_FILES);
 }
 
 /**
@@ -632,9 +642,9 @@ uint16_t player_getTfFiles() {
  * @return uint16_t 
  */
 uint16_t player_getFlashFiles() {
-  player_write(PLAYER_GET_FLASH_FILES, 0, 0, 0);
+  player_write(MH2024K_GET_FLASH_FILES, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_FLASH_FILES);
+  return player_getResponse(MH2024K_GET_FLASH_FILES);
 }
 
 /**
@@ -650,9 +660,9 @@ uint16_t player_getFlashFiles() {
  * @return uint16_t 
  */
 uint16_t player_getUsbTrack() {
-  player_write(PLAYER_GET_USB_TRACK, 0, 0, 0);
+  player_write(MH2024K_GET_USB_TRACK, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_USB_TRACK);
+  return player_getResponse(MH2024K_GET_USB_TRACK);
 }
 
 /**
@@ -668,9 +678,9 @@ uint16_t player_getUsbTrack() {
  * @return uint16_t 
  */
 uint16_t player_getTfTrack() {
-  player_write(PLAYER_GET_TF_TRACK, 0, 0, 0);
+  player_write(MH2024K_GET_TF_TRACK, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_TF_TRACK);
+  return player_getResponse(MH2024K_GET_TF_TRACK);
 }
 
 /**
@@ -685,9 +695,9 @@ uint16_t player_getTfTrack() {
  * @return uint16_t 
  */
 uint16_t player_getFlashTrack() {
-  player_write(PLAYER_GET_FLASH_TRACK, 0, 0, 0);
+  player_write(MH2024K_GET_FLASH_TRACK, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_FLASH_TRACK);
+  return player_getResponse(MH2024K_GET_FLASH_TRACK);
 }
 
 /**
@@ -701,7 +711,7 @@ uint16_t player_getFlashTrack() {
  *  - my module doesn't support this command, 1-st time it returns 0x04 & 2-nd time 0x07 than stop play
  */
 uint8_t player_getFolders() {
-  player_write(PLAYER_GET_FOLDERS, 0, 0, 0);
+  player_write(MH2024K_GET_FOLDERS, 0, 0, 0);
 
-  return player_getResponse(PLAYER_GET_FOLDERS);
+  return player_getResponse(MH2024K_GET_FOLDERS);
 }
