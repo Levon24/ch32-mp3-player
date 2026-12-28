@@ -6,8 +6,8 @@
 #include "main.h"
 
 /* Global Variable */
-uint8_t volume = 10;
-uint8_t folder = 1;
+uint8_t volume = 5;
+uint8_t folder = 2;
 uint8_t folders = 0;
 uint16_t track = 0;
 uint16_t tracks = 0;
@@ -410,7 +410,7 @@ int main(void) {
 
         player_playFolder(folder, track);
       }
-      
+
       playerDone = 0;
     }
 

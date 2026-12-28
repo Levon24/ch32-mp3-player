@@ -51,7 +51,7 @@ extern "C" {
 #define MH2024K_RETURN_CODE_READY    0x3F // Ready after boot or reset, module return this status automatically after boot or reset
 #define MH2024K_RETURN_ERROR         0x40 // Error, module return this status automatically if command is not accepted (details located in 7-th RX byte)
 #define MH2024K_RETURN_CODE_OK_ACK   0x41 // OK, command is accepted (returned only if ACK/feedback byte is set to 0x01)
-#define MH2024K_GET_STATUS           0x42 // Get current stutus, see NOTE
+#define MH2024K_GET_STATUS           0x42 // Get current status, see NOTE
 #define MH2024K_GET_VOLUME           0x43 // Get current volume, range 0..30
 #define MH2024K_GET_EQUALIZER        0x44 // Get current EQ, 0=Off, 1=Pop, 2=Rock, 3=Jazz, 4=Classic, 5=Bass (may not be supported by some modules)
 #define MH2024K_GET_PLAY_MODE        0x45 // Get current loop mode, 0=loop all, 1=loop folder, 2=loop track, 3=random, 4=disable (may not be supported by some modules)
